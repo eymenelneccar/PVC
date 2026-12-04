@@ -2,14 +2,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pvc_engine/pvc_engine.dart';
+import 'calculation_panel.dart';
 
-const sampleSystem = SystemReference(
-  id: 'preview-rectangle',
-  companyName: 'بيئة التصميم',
-  systemName: 'نموذج مستطيل تجريبي',
-  version: '0.1',
-  approval: FormulaApproval.experimental,
-);
+final sampleSystem = experimentalAtlantik750.reference;
 
 class DesignerPage extends StatefulWidget {
   const DesignerPage({super.key});
@@ -23,6 +18,7 @@ class _DesignerPageState extends State<DesignerPage> {
   final _height = TextEditingController(text: '1500');
   final _quantity = TextEditingController(text: '1');
   OpeningMode _opening = OpeningMode.hingedRight;
+  bool _dirty = false;
   late WindowDesign _design = _makeDesign();
   WindowDesign _makeDesign() => WindowDesign(
     widthMm: int.parse(_width.text),
@@ -41,7 +37,10 @@ class _DesignerPageState extends State<DesignerPage> {
 
   void _update() {
     if (_form.currentState!.validate()) {
-      setState(() => _design = _makeDesign());
+      setState(() {
+        _design = _makeDesign();
+        _dirty = false;
+      });
     }
   }
 
@@ -107,7 +106,7 @@ class _DesignerPageState extends State<DesignerPage> {
                     SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'معاينة تجريبية للشكل والمقاسات الخارجية. ليست ورقة قص، ولا تتضمن معادلات تصنيع معتمدة. التعديلات في هذه الجلسة فقط.',
+                        'حساب تجريبي لنظام Atlantik 750، غير معتمد للتصنيع. سماحية اللحام 0 مم افتراض مؤقت، وزاوية الضلفة 45° غير مؤكدة. التعديلات في هذه الجلسة فقط.',
                       ),
                     ),
                   ],
@@ -133,10 +132,13 @@ class _DesignerPageState extends State<DesignerPage> {
                       ),
               ),
               const SizedBox(height: 20),
-              const Text(
-                'الخطوة التالية: ربط أنظمة القطاعات ومحرك الحسابات، ثم قوائم المواد والتفصيل وعروض الأسعار.',
-                style: TextStyle(color: Color(0xff61676a)),
-              ),
+              if (_dirty)
+                const Text(
+                  'المقاسات معدّلة. اضغط تحديث المعاينة لإعادة الحساب؛ الرسم يعرض آخر مقاسات مؤكدة.',
+                  key: ValueKey('pending-calculation'),
+                )
+              else
+                CalculationPanel(design: _design),
             ],
           ),
         ),
@@ -181,6 +183,7 @@ class _DesignerPageState extends State<DesignerPage> {
               onChanged: (mode) {
                 if (mode != null) {
                   _opening = mode;
+                  setState(() => _dirty = true);
                   _update();
                 }
               },
@@ -211,6 +214,7 @@ class _DesignerPageState extends State<DesignerPage> {
   }) => TextFormField(
     key: ValueKey(id),
     controller: controller,
+    onChanged: (_) => setState(() => _dirty = true),
     keyboardType: TextInputType.number,
     textDirection: TextDirection.ltr,
     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
