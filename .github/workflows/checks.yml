@@ -1,0 +1,23 @@
+name: Flutter and engine checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.8'
+          channel: stable
+          cache: true
+      - run: dart pub get
+        working-directory: packages/pvc_engine
+      - run: dart analyze && dart test
+        working-directory: packages/pvc_engine
+      - run: flutter pub get
+        working-directory: apps/pvc_diamond
+      - run: dart format --output=none --set-exit-if-changed apps/pvc_diamond/lib apps/pvc_diamond/test packages/pvc_engine/lib packages/pvc_engine/test
+      - run: flutter analyze && flutter test && flutter build web
+        working-directory: apps/pvc_diamond

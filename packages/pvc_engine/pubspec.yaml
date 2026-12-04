@@ -1,0 +1,9 @@
+name: pvc_engine
+description: Independent geometry and manufacturing domain for PVC DIAMOND.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: '>=3.12.0 <4.0.0'
+dev_dependencies:
+  test: ^1.26.0
+  lints: ^6.0.0
