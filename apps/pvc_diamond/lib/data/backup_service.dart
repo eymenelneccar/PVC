@@ -1,0 +1,183 @@
+import 'package:pvc_engine/pvc_engine.dart';
+import 'catalogue_repository.dart';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import 'database.dart';
+import 'design_repository.dart';
+
+const backupFormat = 'pvc-diamond-backup';
+const backupFormatVersion = 2;
+
+/// One backup file on disk.
+class BackupFile {
+  const BackupFile(this.path, this.createdAt, this.designCount);
+  final String path;
+  final DateTime createdAt;
+  final int designCount;
+  String get name => p.basename(path);
+}
+
+/// JSON backups of all saved designs.
+///
+/// Writing is atomic (temp file, flush, rename). Restoring validates EVERY
+/// design through the engine's strict decoder before touching the database,
+/// takes an automatic safety backup first, and replaces all rows in one
+/// transaction, so a bad file never leaves a half-restored database.
+///
+/// Not yet: encryption (roadmap A2 follow-up). Files are plain JSON.
+class BackupService {
+  BackupService(this.repository, this.directory, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
+
+  final DesignRepository repository;
+  final Directory directory;
+  final DateTime Function() _clock;
+
+  AppDatabase get _db => repository.db;
+
+  Future<BackupFile> create({String label = 'backup'}) async {
+    final rows = await repository.allRows();
+    final now = _clock().toUtc();
+    final doc = {
+      'format': backupFormat,
+      'version': backupFormatVersion,
+      'createdAt': now.toIso8601String(),
+      'catalogue': (await CatalogueRepository(_db).load()).toJson(),
+      'designs': [
+        for (final r in rows)
+          {
+            'title': r.title,
+            'createdAt': r.createdAt.toUtc().toIso8601String(),
+            'updatedAt': r.updatedAt.toUtc().toIso8601String(),
+            'snapshot': jsonDecode(r.snapshotJson),
+          },
+      ],
+    };
+    await directory.create(recursive: true);
+    final stamp = now
+        .toIso8601String()
+        .replaceAll(':', '-')
+        .replaceAll('.', '-');
+    var target = File(p.join(directory.path, '$label-$stamp.json'));
+    for (var i = 2; await target.exists(); i++) {
+      target = File(p.join(directory.path, '$label-$stamp-$i.json'));
+    }
+    final temp = File('${target.path}.tmp');
+    await temp.writeAsString(
+      const JsonEncoder.withIndent(' ').convert(doc),
+      flush: true,
+    );
+    await temp.rename(target.path);
+    return BackupFile(target.path, now, rows.length);
+  }
+
+  Future<List<BackupFile>> list() async {
+    if (!await directory.exists()) return [];
+    final out = <BackupFile>[];
+    await for (final e in directory.list()) {
+      if (e is! File || !e.path.endsWith('.json')) continue;
+      try {
+        final doc = _parse(await e.readAsString());
+        out.add(BackupFile(e.path, DateTime.parse(doc.$1), doc.$2.length));
+      } on FormatException {
+        // Not a readable backup; skip it in the list.
+      }
+    }
+    out.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return out;
+  }
+
+  /// Replaces all saved designs with the backup's. Returns the number of
+  /// designs restored. Throws [FormatException] (database untouched) if any
+  /// part of the file is invalid.
+  Future<int> restore(String path) async {
+    final text = await File(path).readAsString();
+    final (_, designs) = _parse(text);
+    final header = jsonDecode(text) as Map<String, Object?>;
+    if (header['version'] != 1 &&
+        header['catalogue'] is! Map<String, Object?>) {
+      throw const FormatException('Missing catalogue');
+    }
+    final catalogue = header['version'] == 1
+        ? null
+        : WorkshopCatalogue.fromJson(
+            header['catalogue'] as Map<String, Object?>,
+          );
+    final rows = <SavedDesignsCompanion>[];
+    for (final (i, d) in designs.indexed) {
+      final title = d['title'];
+      final created = d['createdAt'];
+      final updated = d['updatedAt'];
+      final snapshotJson = d['snapshot'];
+      if (title is! String ||
+          title.trim().isEmpty ||
+          created is! String ||
+          updated is! String ||
+          snapshotJson is! Map<String, Object?>) {
+        throw FormatException('Backup design #$i is incomplete.');
+      }
+      final snapshot = DesignRepository.decode(jsonEncode(snapshotJson));
+      rows.add(
+        SavedDesignsCompanion.insert(
+          title: title.trim(),
+          snapshotJson: DesignRepository.encode(snapshot),
+          contractVersion: snapshotJson['contract']! as int,
+          systemId: snapshot.system.reference.id,
+          systemVersion: snapshot.system.reference.version,
+          widthMm: snapshot.design.widthMm,
+          heightMm: snapshot.design.heightMm,
+          quantity: snapshot.design.quantity,
+          hasResult: snapshot.result != null,
+          createdAt: DateTime.parse(created),
+          updatedAt: DateTime.parse(updated),
+        ),
+      );
+    }
+    await create(label: 'before-restore');
+    await _db.transaction(() async {
+      await _db.delete(_db.savedDesigns).go();
+      await _db.batch((b) => b.insertAll(_db.savedDesigns, rows));
+      if (catalogue != null) await CatalogueRepository(_db).save(catalogue);
+    });
+    return rows.length;
+  }
+
+  static (String, List<Map<String, Object?>>) _parse(String text) {
+    final Object? doc;
+    try {
+      doc = jsonDecode(text);
+    } on FormatException {
+      throw const FormatException('Backup is not valid JSON.');
+    }
+    if (doc is! Map<String, Object?> ||
+        doc['format'] != backupFormat ||
+        (doc['version'] != 1 && doc['version'] != backupFormatVersion)) {
+      throw const FormatException(
+        'Not a PVC DIAMOND backup (or newer version).',
+      );
+    }
+    final created = doc['createdAt'];
+    final designs = doc['designs'];
+    if (created is! String || designs is! List<Object?>) {
+      throw const FormatException('Backup header is incomplete.');
+    }
+    try {
+      DateTime.parse(created);
+    } on FormatException {
+      throw const FormatException('Backup date is invalid.');
+    }
+    return (
+      created,
+      [
+        for (final d in designs)
+          if (d is Map<String, Object?>)
+            d
+          else
+            throw const FormatException('Backup design is not an object.'),
+      ],
+    );
+  }
+}

@@ -39,7 +39,7 @@ abstract class EditableSpan {
 /// A cell being edited. The LAST row of each column takes the remainder.
 class EditableRow extends EditableSpan {
   EditableRow(int heightMm, this.opening)
-    : height = TextEditingController(text: '$heightMm');
+    : height = TextEditingController(text: formatLength(heightMm));
   final TextEditingController height;
   OpeningMode opening;
   @override
@@ -49,7 +49,7 @@ class EditableRow extends EditableSpan {
 /// A column being edited. The LAST column's width is the remainder.
 class EditableColumn extends EditableSpan {
   EditableColumn(int widthMm, this.rows)
-    : width = TextEditingController(text: '$widthMm');
+    : width = TextEditingController(text: formatLength(widthMm));
   final TextEditingController width;
   final List<EditableRow> rows;
   @override
@@ -66,11 +66,11 @@ class EditableColumn extends EditableSpan {
 /// Current value of span [i]; the last span is `total - others`.
 int? spanValue(List<EditableSpan> spans, int i, int total) {
   if (i < spans.length - 1) {
-    return parsePositive(spans[i].size.text, maxDimensionMm);
+    return parseLength(spans[i].size.text);
   }
   var sum = 0;
   for (final s in spans.take(spans.length - 1)) {
-    final v = parsePositive(s.size.text, maxDimensionMm);
+    final v = parseLength(s.size.text);
     if (v == null) return null;
     sum += v;
   }
@@ -85,7 +85,7 @@ void distributeEqual(List<EditableSpan> spans, int total) {
   var free = 0;
   for (final (i, s) in spans.indexed) {
     if (i != last && s.locked) {
-      lockedSum += parsePositive(s.size.text, maxDimensionMm) ?? 0;
+      lockedSum += parseLength(s.size.text) ?? 0;
     } else {
       free++;
     }
@@ -93,7 +93,7 @@ void distributeEqual(List<EditableSpan> spans, int total) {
   final each = (total - lockedSum) ~/ free;
   for (final (i, s) in spans.indexed) {
     if (i == last || s.locked) continue;
-    s.size.text = '$each';
+    s.size.text = formatLength(each);
     s.entered = false;
   }
   spans[last].entered = false;
@@ -103,7 +103,9 @@ void distributeEqual(List<EditableSpan> spans, int total) {
 /// taken from the nearest unlocked span before it. Returns an Arabic error
 /// instead of producing a span below [minSpanMm].
 String? setSpan(List<EditableSpan> spans, int i, int value, int total) {
-  if (value < minSpanMm) return 'أقل مقاس مسموح $minSpanMm مم.';
+  if (value < minSpanMm) {
+    return 'أقل مقاس مسموح ${formatLength(minSpanMm)} ${unitLabel()}.';
+  }
   final last = spans.length - 1;
   if (i < last) {
     final rest = spanValue(spans, last, total);
@@ -111,9 +113,9 @@ String? setSpan(List<EditableSpan> spans, int i, int value, int total) {
     if (rest != null &&
         current != null &&
         rest - (value - current) < minSpanMm) {
-      return 'لا يبقى للجزء الأخير مقاس كافٍ (أقل من $minSpanMm مم).';
+      return 'لا يبقى للجزء الأخير مقاس كافٍ (أقل من ${formatLength(minSpanMm)} ${unitLabel()}).';
     }
-    spans[i].size.text = '$value';
+    spans[i].size.text = formatLength(value);
     spans[i].entered = true;
     return null;
   }
@@ -124,7 +126,7 @@ String? setSpan(List<EditableSpan> spans, int i, int value, int total) {
     final other = spanValue(spans, j, total)!;
     final next = other + (current - value);
     if (next < minSpanMm) return 'لا يبقى للجزء المجاور مقاس كافٍ.';
-    spans[j].size.text = '$next';
+    spans[j].size.text = formatLength(next);
     spans[j].entered = false;
     spans[last].entered = true;
     return null;
@@ -145,10 +147,10 @@ bool moveBoundary(List<EditableSpan> spans, int i, int a, int pairTotal) {
   final half = pairTotal ~/ 2;
   if ((a - half).abs() <= 20) next = half;
   next = next.clamp(minSpanMm, pairTotal - minSpanMm);
-  spans[i].size.text = '$next';
+  spans[i].size.text = formatLength(next);
   spans[i].entered = true;
   if (b != last) {
-    spans[b].size.text = '${pairTotal - next}';
+    spans[b].size.text = formatLength(pairTotal - next);
     spans[b].entered = true;
   }
   return true;
@@ -225,8 +227,74 @@ class ResolvedLayout {
   );
 }
 
+/// Unit used for TYPING and SHOWING lengths in the editor. Manufacturing
+/// output (cut lists, glass) is always millimetres. Internal values are mm.
+enum LengthUnit {
+  mm(1, 'مم'),
+  cm(10, 'سم');
+
+  const LengthUnit(this.factor, this.label);
+  final int factor;
+  final String label;
+}
+
+/// The editor's active unit. Kept in one place so every field, dialog and
+/// drawing label agrees; tests reset it in setUp.
+final lengthUnit = ValueNotifier<LengthUnit>(LengthUnit.mm);
+
+String unitLabel([LengthUnit? unit]) => (unit ?? lengthUnit.value).label;
+
+/// Arabic-Indic (٠-٩) and Persian (۰-۹) digits to ASCII; Arabic decimal
+/// separator (٫) and comma to a dot.
+String normalizeDigits(String text) {
+  final out = StringBuffer();
+  for (final c in text.runes) {
+    if (c >= 0x0660 && c <= 0x0669) {
+      out.writeCharCode(0x30 + c - 0x0660);
+    } else if (c >= 0x06F0 && c <= 0x06F9) {
+      out.writeCharCode(0x30 + c - 0x06F0);
+    } else if (c == 0x066B || c == 0x2C) {
+      out.write('.');
+    } else {
+      out.writeCharCode(c);
+    }
+  }
+  return out.toString();
+}
+
+final _expression = RegExp(r'^[+-]?\d+(\.\d+)?([+-]\d+(\.\d+)?)*$');
+final _term = RegExp(r'[+-]?\d+(\.\d+)?');
+
+/// Parses a length typed in [unit] (default: the active unit) into whole
+/// millimetres. Accepts Arabic digits, decimals and simple sums such as
+/// `1200+35` or `٩٨٫٥`. Returns null for anything else, for values that are
+/// not a whole millimetre (e.g. 98.25 cm), or outside 1..[max] mm.
+int? parseLength(String text, {LengthUnit? unit, int max = maxDimensionMm}) {
+  final s = normalizeDigits(text).replaceAll(RegExp(r'\s'), '');
+  if (s.isEmpty || !_expression.hasMatch(s)) return null;
+  var total = 0.0;
+  for (final m in _term.allMatches(s)) {
+    total += double.parse(m[0]!);
+  }
+  final mm = total * (unit ?? lengthUnit.value).factor;
+  final rounded = mm.round();
+  if ((mm - rounded).abs() > 1e-6) return null;
+  return rounded <= 0 || rounded > max ? null : rounded;
+}
+
+/// Formats whole millimetres in [unit] (default: the active unit):
+/// 985 -> `98.5` in cm, `985` in mm.
+String formatLength(int mm, [LengthUnit? unit]) {
+  final u = unit ?? lengthUnit.value;
+  if (u == LengthUnit.mm) return '$mm';
+  final whole = mm ~/ u.factor;
+  final rest = (mm % u.factor).abs();
+  return rest == 0 ? '$whole' : '$whole.$rest';
+}
+
+/// Positive whole number (quantities). Accepts Arabic digits.
 int? parsePositive(String text, int max) {
-  final v = int.tryParse(text.trim());
+  final v = int.tryParse(normalizeDigits(text).trim());
   return v == null || v <= 0 || v > max ? null : v;
 }
 
@@ -237,8 +305,8 @@ ResolvedLayout resolveLayout({
   required String quantity,
   required List<EditableColumn> columns,
 }) {
-  final w = parsePositive(width, maxDimensionMm);
-  final h = parsePositive(height, maxDimensionMm);
+  final w = parseLength(width);
+  final h = parseLength(height);
   final q = parsePositive(quantity, maxQuantity);
   final openings = [
     for (final c in columns) [for (final r in c.rows) r.opening],
@@ -254,20 +322,24 @@ ResolvedLayout resolveLayout({
   );
 
   if (w == null || h == null) {
-    return fail('أدخل العرض والارتفاع بين 1 و$maxDimensionMm مم.');
+    return fail(
+      'أدخل العرض والارتفاع بالـ${unitLabel()} (حتى ${formatLength(maxDimensionMm)}).',
+    );
   }
   if (q == null) return fail('أدخل العدد بين 1 و$maxQuantity.');
 
   final widths = <int>[];
   for (final (i, c) in columns.indexed) {
     if (i == columns.length - 1) break;
-    final v = parsePositive(c.width.text, maxDimensionMm);
+    final v = parseLength(c.width.text);
     if (v == null) return fail('عرض العمود ${i + 1} غير صالح.');
     widths.add(v);
   }
   final lastWidth = w - widths.fold<int>(0, (s, v) => s + v);
   if (lastWidth <= 0) {
-    return fail('مجموع عروض الأعمدة أكبر من عرض الشباك ($w مم).');
+    return fail(
+      'مجموع عروض الأعمدة أكبر من عرض الشباك (${formatLength(w)} ${unitLabel()}).',
+    );
   }
   widths.add(lastWidth);
 
@@ -276,7 +348,7 @@ ResolvedLayout resolveLayout({
     final col = <int>[];
     for (final (ri, r) in c.rows.indexed) {
       if (ri == c.rows.length - 1) break;
-      final v = parsePositive(r.height.text, maxDimensionMm);
+      final v = parseLength(r.height.text);
       if (v == null) {
         return fail('ارتفاع الخانة ${ri + 1} في العمود ${ci + 1} غير صالح.');
       }
@@ -285,7 +357,7 @@ ResolvedLayout resolveLayout({
     final last = h - col.fold<int>(0, (s, v) => s + v);
     if (last <= 0) {
       return fail(
-        'مجموع ارتفاعات العمود ${ci + 1} أكبر من ارتفاع الشباك ($h مم).',
+        'مجموع ارتفاعات العمود ${ci + 1} أكبر من ارتفاع الشباك (${formatLength(h)} ${unitLabel()}).',
       );
     }
     col.add(last);

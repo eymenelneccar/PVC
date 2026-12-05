@@ -126,7 +126,11 @@ ThemeData buildAppTheme() {
     chipTheme: base.chipTheme.copyWith(
       side: const BorderSide(color: Palette.border),
       shape: rounded,
-      labelStyle: const TextStyle(fontFamily: appFontFamily, fontSize: 14),
+      labelStyle: const TextStyle(
+        fontFamily: appFontFamily,
+        fontSize: 14,
+        color: Palette.ink,
+      ),
     ),
   );
 }

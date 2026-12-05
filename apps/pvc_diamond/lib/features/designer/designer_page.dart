@@ -1,9 +1,17 @@
+import '../../data/catalogue_repository.dart';
+import '../catalogue/catalogue_page.dart';
+import 'dart:convert';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
 import '../../app/theme.dart';
+import '../../data/storage.dart';
+import '../../documents/cut_sheet_pdf.dart';
+import '../../documents/cut_sheet_preview_page.dart';
+import '../library/saved_designs_page.dart';
 import 'calculation_panel.dart';
 import 'design_state.dart';
 import 'window_painter.dart';
@@ -11,7 +19,10 @@ import 'window_painter.dart';
 final sampleSystem = experimentalAtlantik750.reference;
 
 class DesignerPage extends StatefulWidget {
-  const DesignerPage({super.key});
+  const DesignerPage({this.storage, super.key});
+
+  /// `null` when this device has no durable storage (e.g. web preview).
+  final AppStorage? storage;
   @override
   State<DesignerPage> createState() => _DesignerPageState();
 }
@@ -31,10 +42,19 @@ class _DesignerPageState extends State<DesignerPage> {
   Size _canvas = Size.zero;
   _Drag? _drag;
 
+  // Saved state. [_savedJson] is the design JSON at the last save/open.
+  int? _savedId;
+  String? _savedTitle;
+  String? _savedJson;
+  bool _saving = false;
+  SystemDefinition _activeSystem = experimentalAtlantik750;
+  SystemReference get sampleSystem => _activeSystem.reference;
+
   @override
   void initState() {
     super.initState();
     _applyPreset(layoutPresets.first, notify: false);
+    _savedJson = _designJson(_resolve());
   }
 
   @override
@@ -59,8 +79,30 @@ class _DesignerPageState extends State<DesignerPage> {
     return layout;
   }
 
-  int get _w => parsePositive(_width.text, maxDimensionMm) ?? 1200;
-  int get _h => parsePositive(_height.text, maxDimensionMm) ?? 1500;
+  int get _w => parseLength(_width.text) ?? 1200;
+  int get _h => parseLength(_height.text) ?? 1500;
+
+  /// Switches the typing unit and rewrites every length field in it.
+  void _setUnit(LengthUnit next) {
+    final prev = lengthUnit.value;
+    if (prev == next) return;
+    String convert(String text) => switch (parseLength(text, unit: prev)) {
+      final mm? => formatLength(mm, next),
+      null => text,
+    };
+    _edit(() {
+      for (final c in [_width, _height]) {
+        c.text = convert(c.text);
+      }
+      for (final col in _columns) {
+        col.width.text = convert(col.width.text);
+        for (final r in col.rows) {
+          r.height.text = convert(r.height.text);
+        }
+      }
+      lengthUnit.value = next;
+    });
+  }
 
   void _edit(VoidCallback change) {
     setState(() {
@@ -124,6 +166,188 @@ class _DesignerPageState extends State<DesignerPage> {
       ..showSnackBar(
         SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
       );
+  }
+
+  // ------------------------------------------------------------ persistence
+
+  String? _designJson(ResolvedLayout layout) => layout.isValid
+      ? jsonEncode(gridDesignToJson(layout.toDesign(sampleSystem)))
+      : null;
+
+  bool _isDirty(ResolvedLayout layout) => _designJson(layout) != _savedJson;
+
+  Future<void> _save() async {
+    final storage = widget.storage;
+    if (storage == null) {
+      _toast(
+        'الحفظ غير متاح في معاينة المتصفح. استعمل نسخة Windows أو الهاتف.',
+      );
+      return;
+    }
+    final layout = _resolve();
+    if (!layout.isValid) {
+      _toast('أكمل المقاسات قبل الحفظ.');
+      return;
+    }
+    final design = layout.toDesign(sampleSystem);
+    DesignSnapshot snapshot;
+    try {
+      snapshot = DesignSnapshot.calculate(design, _activeSystem);
+    } on EngineRejection {
+      // Keep the design even when this system cannot calculate it yet.
+      snapshot = DesignSnapshot(design: design, system: _activeSystem);
+    }
+    var id = _savedId;
+    var title = _savedTitle;
+    if (id == null) {
+      title = await askTitle(
+        context,
+        'حفظ التصميم',
+        'شباك ${layout.widthMm}×${layout.heightMm}',
+      );
+      if (title == null || !mounted) return;
+    }
+    setState(() => _saving = true);
+    try {
+      if (id == null) {
+        id = await storage.repository.create(title!, snapshot);
+      } else {
+        await storage.repository.update(id, title!, snapshot);
+      }
+      if (!mounted) return;
+      setState(() {
+        _savedId = id;
+        _savedTitle = title;
+        _savedJson = _designJson(layout);
+      });
+      _toast(
+        snapshot.result == null
+            ? 'تم الحفظ (بدون حساب: هذا النظام لا يدعم التصميم بعد)'
+            : 'تم الحفظ',
+      );
+    } on Object {
+      _toast('تعذّر الحفظ. لم يتغيّر شيء.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<bool> _confirmDiscard() async {
+    if (!_isDirty(_resolve())) return true;
+    return confirm(
+      context,
+      title: 'تعديلات غير محفوظة',
+      message:
+          'في تعديلات على «${_savedTitle ?? 'تصميم جديد'}» لم تُحفظ. تكمل بدون حفظها؟',
+      action: 'تجاهل التعديلات',
+      danger: true,
+    );
+  }
+
+  Future<void> _openLibrary() async {
+    final storage = widget.storage;
+    if (storage == null) {
+      _toast('المحفوظات غير متاحة في معاينة المتصفح.');
+      return;
+    }
+    final id = await Navigator.push<int>(
+      context,
+      MaterialPageRoute(builder: (_) => SavedDesignsPage(storage: storage)),
+    );
+    if (!mounted) return;
+    // The open design may have been renamed or deleted meanwhile.
+    if (_savedId != null) {
+      final current = (await storage.repository.list())
+          .where((d) => d.id == _savedId)
+          .firstOrNull;
+      if (!mounted) return;
+      setState(() {
+        if (current == null) {
+          _savedId = null;
+          _savedTitle = null;
+          _savedJson = _designJson(_resolve());
+        } else {
+          _savedTitle = current.title;
+        }
+      });
+    }
+    if (id == null || id == _savedId) return;
+    if (!await _confirmDiscard() || !mounted) return;
+    await _load(storage, id);
+  }
+
+  Future<void> _load(AppStorage storage, int id) async {
+    final String title;
+    final DesignSnapshot snapshot;
+    try {
+      (title, snapshot) = await storage.repository.load(id);
+    } on FormatException {
+      _toast('هذا التصميم المحفوظ تالف ولا يمكن فتحه.');
+      return;
+    }
+    if (!mounted) return;
+    final d = snapshot.design;
+    _activeSystem = snapshot.system;
+    _edit(() {
+      _width.text = formatLength(d.widthMm);
+      _height.text = formatLength(d.heightMm);
+      _quantity.text = '${d.quantity}';
+      _replaceColumns([
+        for (final c in d.columns)
+          EditableColumn(c.widthMm, [
+            for (final r in c.rows) EditableRow(r.heightMm, r.opening),
+          ]),
+      ]);
+      _selected = (0, 0);
+      _savedId = id;
+      _savedTitle = title;
+    });
+    setState(() => _savedJson = _designJson(_resolve()));
+    final ref = snapshot.system.reference;
+    if (ref.id != sampleSystem.id || ref.version != sampleSystem.version) {
+      _toast(
+        'صُمم هذا الشباك بنظام ${ref.systemName} ${ref.version}؛ يُعرض بالحساب الحالي.',
+      );
+    }
+  }
+
+  void _openCutSheet() {
+    final layout = _resolve();
+    if (!layout.isValid) {
+      _toast('أكمل المقاسات أولاً.');
+      return;
+    }
+    final GridWindowCalculation calc;
+    try {
+      calc = calculateGridWindow(layout.toDesign(sampleSystem), _activeSystem);
+    } on EngineRejection {
+      _toast('لا يمكن إصدار ورقة تفصيل: هذا التصميم غير محسوب بهذا النظام.');
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => CutSheetPreviewPage(
+          data: CutSheetData(
+            title: _savedTitle ?? 'تصميم غير محفوظ',
+            layout: layout,
+            calculation: calc,
+            createdAt: DateTime.now(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _newDesign() async {
+    if (!await _confirmDiscard() || !mounted) return;
+    _activeSystem = experimentalAtlantik750;
+    _reset();
+    setState(() {
+      _savedId = null;
+      _savedTitle = null;
+      _savedJson = _designJson(_resolve());
+    });
   }
 
   // ------------------------------------------------------ drawing gestures
@@ -229,9 +453,9 @@ class _DesignerPageState extends State<DesignerPage> {
     _edit(() {
       switch (label.kind) {
         case DimKind.width:
-          _width.text = '$value';
+          _width.text = formatLength(value);
         case DimKind.height:
-          _height.text = '$value';
+          _height.text = formatLength(value);
         case DimKind.column || DimKind.row:
           span!.locked = false;
           if (value != label.value) {
@@ -274,8 +498,8 @@ class _DesignerPageState extends State<DesignerPage> {
   });
 
   void _reset() => _edit(() {
-    _width.text = '1200';
-    _height.text = '1500';
+    _width.text = formatLength(1200);
+    _height.text = formatLength(1500);
     _quantity.text = '1';
     _applyPreset(layoutPresets.first, notify: false);
   });
@@ -319,25 +543,99 @@ class _DesignerPageState extends State<DesignerPage> {
           ],
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 16),
-            child: Tooltip(
-              message: 'نظام تجريبي من مرجع غير معتمد',
-              child: Chip(
-                avatar: const Icon(
-                  Icons.science_outlined,
-                  size: 18,
-                  color: Palette.warning,
+          IconButton(
+            tooltip: 'الشركات والأنظمة',
+            icon: const Icon(Icons.account_tree_outlined),
+            onPressed: () async {
+              final storage = widget.storage;
+              if (storage == null) {
+                _toast('الكتالوج المحلي متاح في نسخة الجهاز.');
+                return;
+              }
+              if (!await _confirmDiscard() || !context.mounted) return;
+              final selected = await Navigator.push<SystemDefinition>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => CataloguePage(
+                    repository: CatalogueRepository(storage.repository.db),
+                  ),
                 ),
-                label: Text(
-                  phone ? 'تجريبي' : sampleSystem.systemName,
-                  textDirection: phone ? null : TextDirection.ltr,
+              );
+              if (selected != null && mounted) {
+                setState(() {
+                  _activeSystem = selected;
+                });
+              }
+            },
+          ),
+          if (!phone)
+            IconButton(
+              key: const ValueKey('new-design'),
+              tooltip: 'تصميم جديد',
+              onPressed: _newDesign,
+              icon: const Icon(Icons.note_add_outlined),
+            ),
+          IconButton(
+            key: const ValueKey('library'),
+            tooltip: 'المحفوظات',
+            onPressed: _openLibrary,
+            icon: const Icon(Icons.folder_open_outlined),
+          ),
+          if (!phone)
+            IconButton(
+              key: const ValueKey('cut-sheet'),
+              tooltip: 'ورقة تفصيل PDF',
+              onPressed: _openCutSheet,
+              icon: const Icon(Icons.picture_as_pdf_outlined),
+            ),
+          IconButton(
+            key: const ValueKey('save'),
+            tooltip: 'حفظ',
+            onPressed: _saving ? null : _save,
+            icon: const Icon(Icons.save_outlined),
+          ),
+          if (phone)
+            PopupMenuButton<String>(
+              key: const ValueKey('more'),
+              tooltip: 'المزيد',
+              onSelected: (v) => v == 'pdf' ? _openCutSheet() : _newDesign(),
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'pdf',
+                  child: ListTile(
+                    leading: Icon(Icons.picture_as_pdf_outlined),
+                    title: Text('ورقة تفصيل PDF'),
+                  ),
                 ),
-                backgroundColor: Palette.warningSoft,
-                side: BorderSide.none,
+                PopupMenuItem(
+                  value: 'new',
+                  child: ListTile(
+                    leading: Icon(Icons.note_add_outlined),
+                    title: Text('تصميم جديد'),
+                  ),
+                ),
+              ],
+            )
+          else
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 16),
+              child: Tooltip(
+                message: 'نظام تجريبي من مرجع غير معتمد',
+                child: Chip(
+                  avatar: const Icon(
+                    Icons.science_outlined,
+                    size: 18,
+                    color: Palette.warning,
+                  ),
+                  label: Text(
+                    sampleSystem.systemName,
+                    textDirection: TextDirection.ltr,
+                  ),
+                  backgroundColor: Palette.warningSoft,
+                  side: BorderSide.none,
+                ),
               ),
             ),
-          ),
         ],
       ),
       body: LayoutBuilder(
@@ -367,7 +665,7 @@ class _DesignerPageState extends State<DesignerPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _pageTitle(context),
+                        _pageTitle(context, layout),
                         const SizedBox(height: 16),
                         drawing,
                         const SizedBox(height: 20),
@@ -384,7 +682,7 @@ class _DesignerPageState extends State<DesignerPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _pageTitle(context),
+                _pageTitle(context, layout),
                 const SizedBox(height: 14),
                 drawing,
                 const SizedBox(height: 14),
@@ -399,17 +697,41 @@ class _DesignerPageState extends State<DesignerPage> {
     );
   }
 
-  Widget _pageTitle(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text('مساحة التصميم', style: Theme.of(context).textTheme.headlineSmall),
-      const SizedBox(height: 2),
-      const Text(
-        'من أول مقاس، تبدأ دقة الشغل.',
-        style: TextStyle(color: Palette.muted),
-      ),
-    ],
-  );
+  Widget _pageTitle(BuildContext context, ResolvedLayout layout) {
+    final dirty = _isDirty(layout);
+    final (String label, Color color, IconData icon) status =
+        widget.storage == null
+        ? ('الحفظ غير متاح في معاينة المتصفح', Palette.warning, Icons.cloud_off)
+        : _savedId == null
+        ? ('تصميم جديد غير محفوظ', Palette.muted, Icons.edit_outlined)
+        : dirty
+        ? ('تعديلات غير محفوظة', Palette.warning, Icons.circle)
+        : ('محفوظ', Palette.primary, Icons.check_circle_outline);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          _savedTitle ?? 'مساحة التصميم',
+          key: const ValueKey('design-title'),
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            Icon(status.$3, size: 14, color: status.$2),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                status.$1,
+                key: const ValueKey('save-status'),
+                style: TextStyle(color: status.$2),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 
   Widget _results(ResolvedLayout layout) {
     if (!layout.isValid) {
@@ -419,7 +741,10 @@ class _DesignerPageState extends State<DesignerPage> {
         message: layout.error!,
       );
     }
-    return CalculationPanel(design: layout.toDesign(sampleSystem));
+    return CalculationPanel(
+      design: layout.toDesign(sampleSystem),
+      system: _activeSystem,
+    );
   }
 
   // ---------------------------------------------------------------- drawing
@@ -566,6 +891,20 @@ class _DesignerPageState extends State<DesignerPage> {
       _Panel(
         icon: Icons.straighten,
         title: 'المقاس الخارجي',
+        trailing: SegmentedButton<LengthUnit>(
+          key: const ValueKey('unit'),
+          showSelectedIcon: false,
+          style: const ButtonStyle(
+            visualDensity: VisualDensity.compact,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          segments: [
+            for (final u in LengthUnit.values)
+              ButtonSegment(value: u, label: Text(u.label)),
+          ],
+          selected: {lengthUnit.value},
+          onSelectionChanged: (v) => _setUnit(v.single),
+        ),
         child: Column(
           children: [
             Row(
@@ -591,6 +930,12 @@ class _DesignerPageState extends State<DesignerPage> {
               'quantity',
               maxQuantity,
               suffix: 'شباك',
+              isLength: false,
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'يقبل الأرقام العربية والكسور (٩٨٫٥) والجمع (1200+35).',
+              style: TextStyle(color: Palette.muted, fontSize: 12),
             ),
           ],
         ),
@@ -819,7 +1164,7 @@ class _DesignerPageState extends State<DesignerPage> {
     try {
       final calc = calculateGridWindow(
         layout.toDesign(sampleSystem),
-        experimentalAtlantik750,
+        _activeSystem,
       );
       cell = calc.cells.firstWhere((x) => x.column == c && x.row == r);
     } on EngineRejection {
@@ -881,7 +1226,7 @@ class _DesignerPageState extends State<DesignerPage> {
   Widget _autoValue(String label, int? value, Key key) => InputDecorator(
     decoration: InputDecoration(
       labelText: '$label (تلقائي)',
-      suffixText: 'مم',
+      suffixText: unitLabel(),
       fillColor: Palette.primarySoft,
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
@@ -889,7 +1234,7 @@ class _DesignerPageState extends State<DesignerPage> {
       ),
     ),
     child: Text(
-      value?.toString() ?? '—',
+      value == null ? '—' : formatLength(value),
       key: key,
       textAlign: TextAlign.right,
       textDirection: TextDirection.ltr,
@@ -902,24 +1247,33 @@ class _DesignerPageState extends State<DesignerPage> {
     String label,
     String id,
     int max, {
-    String suffix = 'مم',
+    String? suffix,
     EditableSpan? span,
+    bool isLength = true,
   }) => TextFormField(
     key: ValueKey(id),
     controller: controller,
     onChanged: (_) => setState(() => span?.entered = true),
-    keyboardType: TextInputType.number,
+    keyboardType: isLength
+        ? const TextInputType.numberWithOptions(decimal: true, signed: true)
+        : TextInputType.number,
     textDirection: TextDirection.ltr,
     textAlign: TextAlign.right,
     inputFormatters: [
-      FilteringTextInputFormatter.digitsOnly,
-      LengthLimitingTextInputFormatter(5),
+      isLength ? lengthInputFormatter : quantityInputFormatter,
+      LengthLimitingTextInputFormatter(isLength ? 16 : 5),
     ],
     autovalidateMode: AutovalidateMode.onUserInteraction,
     style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-    decoration: InputDecoration(labelText: label, suffixText: suffix),
-    validator: (value) =>
-        parsePositive(value ?? '', max) == null ? 'من 1 إلى $max' : null,
+    decoration: InputDecoration(
+      labelText: label,
+      suffixText: suffix ?? unitLabel(),
+    ),
+    validator: (value) => isLength
+        ? (parseLength(value ?? '') == null
+              ? 'مقاس غير صالح (حتى ${formatLength(maxDimensionMm)} ${unitLabel()})'
+              : null)
+        : (parsePositive(value ?? '', max) == null ? 'من 1 إلى $max' : null),
   );
 }
 
@@ -983,6 +1337,10 @@ class _HDrag extends HorizontalDragGestureRecognizer {
   @override
   bool isPointerAllowed(PointerEvent event) =>
       super.isPointerAllowed(event) && accepts(event.localPosition);
+
+  /// Two-finger touchpad pans scroll the page; bars are dragged by pressing.
+  @override
+  bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) => false;
 }
 
 /// Vertical drag that only joins the gesture arena on a transom.
@@ -992,6 +1350,10 @@ class _VDrag extends VerticalDragGestureRecognizer {
   @override
   bool isPointerAllowed(PointerEvent event) =>
       super.isPointerAllowed(event) && accepts(event.localPosition);
+
+  /// Two-finger touchpad pans scroll the page; bars are dragged by pressing.
+  @override
+  bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) => false;
 }
 
 class _Legend extends StatelessWidget {
@@ -1047,11 +1409,9 @@ class _DimensionDialog extends StatefulWidget {
 }
 
 class _DimensionDialogState extends State<_DimensionDialog> {
-  late final _controller = TextEditingController(text: '${widget.value}')
-    ..selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: '${widget.value}'.length,
-    );
+  late final _initial = formatLength(widget.value);
+  late final _controller = TextEditingController(text: _initial)
+    ..selection = TextSelection(baseOffset: 0, extentOffset: _initial.length);
   late bool _locked = widget.locked;
 
   @override
@@ -1061,7 +1421,7 @@ class _DimensionDialogState extends State<_DimensionDialog> {
   }
 
   void _submit() {
-    final v = parsePositive(_controller.text, maxDimensionMm);
+    final v = parseLength(_controller.text);
     if (v != null) Navigator.pop(context, (v, _locked));
   }
 
@@ -1076,15 +1436,18 @@ class _DimensionDialogState extends State<_DimensionDialog> {
           key: const ValueKey('dimension-input'),
           controller: _controller,
           autofocus: true,
-          keyboardType: TextInputType.number,
+          keyboardType: const TextInputType.numberWithOptions(
+            decimal: true,
+            signed: true,
+          ),
           textDirection: TextDirection.ltr,
           textAlign: TextAlign.right,
           inputFormatters: [
-            FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(5),
+            lengthInputFormatter,
+            LengthLimitingTextInputFormatter(16),
           ],
           style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-          decoration: const InputDecoration(suffixText: 'مم'),
+          decoration: InputDecoration(suffixText: unitLabel()),
           onSubmitted: (_) => _submit(),
         ),
         if (widget.isAuto) ...[
@@ -1120,3 +1483,13 @@ class _DimensionDialogState extends State<_DimensionDialog> {
     ],
   );
 }
+
+/// Digits (incl. Arabic-Indic), decimal separators, + and - for lengths.
+final lengthInputFormatter = FilteringTextInputFormatter.allow(
+  RegExp(r'[0-9\u0660-\u0669\u06F0-\u06F9.,\u066B+\-]'),
+);
+
+/// Whole numbers only (incl. Arabic-Indic digits).
+final quantityInputFormatter = FilteringTextInputFormatter.allow(
+  RegExp(r'[0-9\u0660-\u0669\u06F0-\u06F9]'),
+);

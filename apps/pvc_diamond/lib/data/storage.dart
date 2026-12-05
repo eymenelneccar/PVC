@@ -1,0 +1,31 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import 'backup_service.dart';
+import 'database.dart';
+import 'design_repository.dart';
+
+/// Durable storage available on this device.
+class AppStorage {
+  AppStorage(this.repository, this.backups);
+  final DesignRepository repository;
+  final BackupService backups;
+
+  String get backupFolder => backups.directory.path;
+
+  Future<void> close() => repository.db.close();
+}
+
+/// Opens on-device storage. Returns `null` on web: the browser preview has no
+/// durable storage yet, and the UI must say so rather than pretend to save.
+Future<AppStorage?> openDeviceStorage() async {
+  if (kIsWeb) return null;
+  final docs = await getApplicationDocumentsDirectory();
+  final db = AppDatabase.device();
+  final repo = DesignRepository(db);
+  final dir = Directory(p.join(docs.path, 'PVC DIAMOND', 'backups'));
+  return AppStorage(repo, BackupService(repo, dir));
+}

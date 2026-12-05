@@ -1,7 +1,17 @@
 library;
 
 export 'src/calculation.dart';
+export 'src/cutting.dart';
 export 'src/experimental_fixtures.dart';
+export 'src/formula.dart';
+export 'src/golden_examples.dart';
 export 'src/grid.dart';
+export 'src/materials.dart';
 export 'src/models.dart';
+export 'src/serialization.dart';
 export 'src/system_definition.dart';
+export 'src/system_formulas.dart';
+
+export 'src/catalogue.dart';
+export 'src/saw.dart';
+export 'src/units.dart';

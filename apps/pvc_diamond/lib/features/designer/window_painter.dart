@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:pvc_engine/pvc_engine.dart';
 
 import '../../app/theme.dart';
 import 'design_state.dart';
+import 'elevation_scene.dart';
 
 enum DimKind { width, height, column, row }
 
@@ -127,7 +127,7 @@ class WindowGeometry {
   static Rect _labelRect(Offset center, int value, bool locked) =>
       Rect.fromCenter(
         center: center,
-        width: 14 + '$value'.length * 7.6 + (locked ? 14 : 0),
+        width: 14 + formatLength(value).length * 7.6 + (locked ? 14 : 0),
         height: 20,
       );
 
@@ -250,26 +250,29 @@ class WindowPainter extends CustomPainter {
         ..color = const Color(0x1a0a3f46)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
     );
-    final line = Paint()
-      ..color = const Color(0xff36555b)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
-    canvas.drawRect(outer, Paint()..color = Palette.profile);
-    canvas.drawRect(outer, line);
-    canvas.drawRect(outer.deflate(g.frame), line);
+    paintScene(canvas, buildElevation(g));
 
-    for (var c = 0; c < layout.columnWidths.length; c++) {
-      for (var r = 0; r < layout.rowHeights[c].length; r++) {
-        _cell(canvas, g, c, r);
-      }
+    // Interactive overlays: selected cell, dragged bar, grips.
+    if (selected case (
+      final c,
+      final r,
+    ) when c < layout.columnWidths.length && r < layout.rowHeights[c].length) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          g.cell(c, r).inflate(2),
+          const Radius.circular(3),
+        ),
+        Paint()
+          ..color = Palette.selection
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3,
+      );
     }
     for (final b in g.boundaries) {
       final isActive = active == (b.vertical, b.column, b.index);
-      canvas.drawRect(
-        b.line,
-        Paint()..color = isActive ? Palette.selection : Palette.profile,
-      );
-      canvas.drawRect(b.line, line);
+      if (isActive) {
+        canvas.drawRect(b.line, Paint()..color = Palette.selection);
+      }
       final c = b.line.center;
       final grip = Paint()
         ..color = isActive ? Colors.white : const Color(0xff8fa3a6)
@@ -289,81 +292,6 @@ class WindowPainter extends CustomPainter {
       for (double y = 12; y < size.height; y += 20) {
         canvas.drawCircle(Offset(x, y), 0.9, dot);
       }
-    }
-  }
-
-  void _cell(Canvas canvas, WindowGeometry g, int c, int r) {
-    final rect = g.cell(c, r);
-    if (rect.width < 2 || rect.height < 2) return;
-    final opening = layout.openings[c][r];
-    final line = Paint()
-      ..color = const Color(0xff36555b)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
-    var glassRect = rect;
-    if (opening != OpeningMode.fixed) {
-      final sash = math.min(
-        math.max(g.frame * 0.9, 3.0),
-        rect.shortestSide / 4,
-      );
-      canvas.drawRect(rect, Paint()..color = Palette.profile);
-      canvas.drawRect(rect, line);
-      glassRect = rect.deflate(sash);
-    }
-    canvas.drawRect(
-      glassRect,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xffdbeff3), Palette.glass],
-        ).createShader(glassRect),
-    );
-    canvas.drawRect(glassRect, line);
-    final s = glassRect.shortestSide * 0.18;
-    canvas.drawLine(
-      glassRect.topLeft + Offset(s * 0.6, s * 1.4),
-      glassRect.topLeft + Offset(s * 1.4, s * 0.6),
-      Paint()
-        ..color = Colors.white.withValues(alpha: 0.55)
-        ..strokeWidth = 1.2,
-    );
-
-    final symbol = Paint()
-      ..color = Palette.primary
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.3;
-    final i = glassRect.deflate(4);
-    final path = Path();
-    switch (opening) {
-      case OpeningMode.fixed:
-        break;
-      case OpeningMode.hingedRight:
-        path
-          ..moveTo(i.right, i.top)
-          ..lineTo(i.left, i.center.dy)
-          ..lineTo(i.right, i.bottom);
-      case OpeningMode.hingedLeft:
-        path
-          ..moveTo(i.left, i.top)
-          ..lineTo(i.right, i.center.dy)
-          ..lineTo(i.left, i.bottom);
-      case OpeningMode.tilt:
-        path
-          ..moveTo(i.left, i.bottom)
-          ..lineTo(i.center.dx, i.top)
-          ..lineTo(i.right, i.bottom);
-    }
-    canvas.drawPath(path, symbol);
-
-    if (selected == (c, r)) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect.inflate(2), const Radius.circular(3)),
-        Paint()
-          ..color = Palette.selection
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3,
-      );
     }
   }
 
@@ -448,7 +376,7 @@ class WindowPainter extends CustomPainter {
     final color = entered ? Colors.white : Palette.muted;
     final tp = TextPainter(
       text: TextSpan(
-        text: '${label.value}',
+        text: formatLength(label.value),
         style: TextStyle(
           fontFamily: appFontFamily,
           color: color,

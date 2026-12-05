@@ -1,16 +1,28 @@
+import 'dart:io';
+
+import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pvc_diamond/data/backup_service.dart';
+import 'package:pvc_diamond/data/database.dart';
+import 'package:pvc_diamond/data/design_repository.dart';
+import 'package:pvc_diamond/data/storage.dart';
 import 'package:pvc_diamond/features/designer/design_state.dart';
 import 'package:pvc_diamond/features/designer/window_painter.dart';
 import 'package:pvc_diamond/main.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
-Future<void> _pumpApp(WidgetTester tester, Size size) async {
+Future<void> _pumpApp(
+  WidgetTester tester,
+  Size size, {
+  AppStorage? storage,
+}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(const DiamondApp());
+  await tester.pumpWidget(DiamondApp(storage: storage));
   await tester.pumpAndSettle();
 }
 
@@ -39,6 +51,36 @@ Future<void> _chooseOpening(WidgetTester tester, String label) async {
 const _desktop = Size(1440, 1100);
 
 void main() {
+  setUp(() => lengthUnit.value = LengthUnit.mm);
+
+  testWidgets('centimetre mode: Arabic digits from a site sheet', (
+    tester,
+  ) async {
+    await _pumpApp(tester, _desktop);
+    final cm = find.descendant(of: _key('unit'), matching: find.text('سم'));
+    await tester.tap(cm);
+    await tester.pumpAndSettle();
+    // Existing 1200 x 1500 mm become 120 x 150 cm.
+    expect(
+      tester
+          .widget<EditableText>(
+            find.descendant(
+              of: _key('width'),
+              matching: find.byType(EditableText),
+            ),
+          )
+          .controller
+          .text,
+      '120',
+    );
+    await _type(tester, 'width', '٩٨٫٥');
+    await _type(tester, 'height', '164');
+    // 985 x 1640 mm single sash: 985 - 68 = 917, 1640 - 68 = 1572.
+    expect(_key('cut-sash-horizontal-917'), findsOneWidget);
+    expect(_key('cut-sash-vertical-1572'), findsOneWidget);
+    await _type(tester, 'width', '98.25');
+    expect(_key('input-error'), findsOneWidget);
+  });
   testWidgets('Arabic RTL shell with default single-sash calculation', (
     tester,
   ) async {
@@ -239,4 +281,138 @@ void main() {
       expect(tester.widget<Text>(_key('cell-glass')).data, '1002 × 1302');
     });
   });
+
+  group('saving (SQLite in memory)', () {
+    testWidgets('without storage the app says saving is unavailable', (
+      tester,
+    ) async {
+      await _pumpApp(tester, _desktop);
+      expect(
+        tester.widget<Text>(_key('save-status')).data,
+        'الحفظ غير متاح في معاينة المتصفح',
+      );
+      await tester.tap(_key('save'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('الحفظ غير متاح'), findsWidgets);
+    });
+
+    testWidgets('save, edit, save again, new, reopen from library', (
+      tester,
+    ) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final repo = DesignRepository(db);
+      final dir = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('pvc_ui_test'),
+      ))!;
+      final storage = AppStorage(repo, BackupService(repo, dir));
+      addTearDown(() async {
+        await tester.runAsync(() async {
+          await db.close();
+          await dir.delete(recursive: true);
+        });
+      });
+      String status() => tester.widget<Text>(_key('save-status')).data!;
+      String title() => tester.widget<Text>(_key('design-title')).data!;
+
+      await _pumpApp(tester, _desktop, storage: storage);
+      expect(status(), 'تصميم جديد غير محفوظ');
+
+      await tester.tap(_key('save'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('title-input'), 'مطبخ أبو أحمد');
+      await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+      await tester.pumpAndSettle();
+      expect(title(), 'مطبخ أبو أحمد');
+      expect(status(), 'محفوظ');
+
+      await _type(tester, 'width', '1300');
+      expect(status(), 'تعديلات غير محفوظة');
+      await tester.tap(_key('save'));
+      await tester.pumpAndSettle();
+      expect(status(), 'محفوظ');
+      final saved = await tester.runAsync(repo.list);
+      expect(saved!.single.widthMm, 1300);
+
+      await tester.tap(_key('new-design'));
+      await tester.pumpAndSettle();
+      expect(title(), 'مساحة التصميم');
+      expect(find.text('1002 × 1302'), findsWidgets);
+
+      // Simulate an order saved with another formula-system version.
+      await tester.runAsync(() async {
+        final original = (await repo.load(saved.single.id)).$2;
+        final json = original.toJson();
+        ((json['system'] as Map)['reference'] as Map)['version'] = 'historical';
+        ((json['design'] as Map)['system'] as Map)['version'] = 'historical';
+        ((json['result'] as Map)['system'] as Map)['version'] = 'historical';
+        await repo.update(
+          saved.single.id,
+          'مطبخ أبو أحمد',
+          DesignSnapshot.fromJson(json),
+        );
+      });
+      await tester.runAsync(() async {
+        await tester.tap(_key('library'));
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('مطبخ أبو أحمد'), findsOneWidget);
+      await tester.runAsync(() async {
+        await tester.tap(find.text('مطبخ أبو أحمد'));
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+      expect(title(), 'مطبخ أبو أحمد');
+      expect(status(), 'محفوظ');
+      // 1300 wide single sash: 1300 - 68 = 1232.
+      expect(_key('cut-sash-horizontal-1232'), findsOneWidget);
+      await tester.tap(_key('new-design'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('save'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('title-input'), 'Default system again');
+      await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+      await tester.pumpAndSettle();
+      final latest = await tester.runAsync(repo.list);
+      final fresh = await tester.runAsync(() => repo.load(latest!.first.id));
+      expect(
+        fresh!.$2.system.reference.version,
+        experimentalAtlantik750.reference.version,
+      );
+    });
+  });
+
+  for (final kind in [PointerDeviceKind.trackpad, PointerDeviceKind.mouse]) {
+    testWidgets('page scrolls over the drawing (${kind.name})', (tester) async {
+      await _pumpApp(tester, const Size(1440, 700));
+      final scrollable = find
+          .ancestor(
+            of: _key('window-drawing'),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      double offset() =>
+          tester.state<ScrollableState>(scrollable).position.pixels;
+      final center = tester.getCenter(_key('window-drawing'));
+      if (kind == PointerDeviceKind.trackpad) {
+        final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+        await tester.sendEventToBinding(pointer.panZoomStart(center));
+        for (var i = 1; i <= 10; i++) {
+          await tester.sendEventToBinding(
+            pointer.panZoomUpdate(center, pan: Offset(0, -20.0 * i)),
+          );
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await tester.sendEventToBinding(pointer.panZoomEnd());
+      } else {
+        final pointer = TestPointer(2, PointerDeviceKind.mouse);
+        pointer.hover(center);
+        await tester.sendEventToBinding(pointer.scroll(const Offset(0, 200)));
+      }
+      await tester.pumpAndSettle();
+      expect(offset(), greaterThan(0), reason: 'scrolling over the drawing');
+    });
+  }
 }

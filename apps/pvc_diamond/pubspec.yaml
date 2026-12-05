@@ -12,12 +12,23 @@ dependencies:
   cupertino_icons: ^1.0.8
   pvc_engine:
     path: ../../packages/pvc_engine
+  drift: ^2.35.4
+  drift_flutter: ^0.3.1
+  path_provider: ^2.1.6
+  path: ^1.9.1
+  pdf: ^3.13.1
+  printing: ^5.15.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  drift_dev: ^2.35.3
+  build_runner: ^2.15.1
 flutter:
   uses-material-design: true
+  assets:
+    # PDF-only font: full Arabic presentation forms (Tajawal lacks some).
+    - assets/fonts/ibm-plex-sans-arabic/
   fonts:
     - family: Tajawal
       fonts:
