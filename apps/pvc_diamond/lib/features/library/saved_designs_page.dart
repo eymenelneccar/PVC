@@ -88,7 +88,7 @@ class _SavedDesignsPageState extends State<SavedDesignsPage> {
       context,
       title: 'استرجاع نسخة ${formatDate(b.createdAt)}؟',
       message:
-          'ستُستبدل كل التصاميم الحالية بـ ${b.designCount} تصميم من هذه النسخة. '
+          'ستُستبدل التصاميم الحالية بـ ${b.designCount} تصميم من هذه النسخة، وكذلك الكتالوج وإعدادات الورشة ومخزون البواقي وخطط القص وتأشير القطع، إذا كانت موجودة في النسخة. '
           'قبل الاسترجاع تُحفظ نسخة احتياطية تلقائية من الوضع الحالي.',
       action: 'استرجاع',
     );
@@ -131,7 +131,7 @@ class _SavedDesignsPageState extends State<SavedDesignsPage> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           const Text(
-                            'نسخة من كل التصاميم في ملف واحد. انسخ المجلد إلى فلاشة أو حساب سحابي للأمان.',
+                            'نسخة من التصاميم والكتالوج وإعدادات الورشة ومخزون البواقي وخطط القص وتأشير القطع في ملف واحد. انسخ المجلد إلى فلاشة أو حساب سحابي للأمان.',
                           ),
                           const SizedBox(height: 6),
                           SelectableText(
@@ -295,8 +295,9 @@ class _TitleDialogState extends State<_TitleDialog> {
       controller: _c,
       autofocus: true,
       maxLength: 120,
-      decoration: const InputDecoration(
-        labelText: 'الاسم (مثلاً: مطبخ أبو أحمد)',
+      decoration: InputDecoration(
+        labelText: widget.heading,
+        hintText: widget.heading,
       ),
       onSubmitted: (_) => _ok(),
     ),

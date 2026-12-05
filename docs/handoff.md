@@ -1178,3 +1178,368 @@ new `test/sliding_test.dart` (9 tests). No catalogue/app/database change.
 - Format clean. Engine analyze clean, 194 tests passed (9 new).
 - App (read-only check): flutter analyze clean, 47 tests passed.
 - Not committed.
+
+## Codex app integration after cdc76d1 (owner tasks 1–5)
+
+### Data-loss fix FIRST
+- catalogue_page.dart metadata/value edits now use copyWith through
+  system_edits.dart instead of reconstructing CatalogueSystem. All formulas,
+  examples, steel/accessory rules, lineage and approvedBy are retained.
+- version_preservation_test.dart tests company/name/value edits on a populated
+  version, plus approvedBy retention. packages/pvc_engine unchanged.
+
+### Examples / approval / formulas
+- version_checks_page.dart: per-example checks (rule, expected, actual, pass/fail,
+  reason), example add/delete via putExample/removeExample; approveVersion with
+  named approver and ApprovalRefused.reasons. Approved versions lock editing.
+- expression_sandbox.dart: FormulaTarget chooser, target-specific vocabulary,
+  explicit source (assumption), save SystemFormula via putFormula in the catalogue
+  version. Approved versions offer creation of a new version instead of editing.
+- Existing authoring-only semantics preserved: no replacement of manufacturing
+  deductions by authored expressions. Numeric edits still create new versions.
+
+### Materials / buying / rules / cutting
+- material_rules_page.dart: sourced SteelRule and AccessoryRule editors via
+  catalogue methods, opening selection and accessoryVocabulary insertion.
+- production_page.dart: materialsFor active version, profile/steel/accessory lines
+  and unresolved; purchaseList with lower-bound labels; planAll/cutRequestsFor,
+  actual-position bar diagrams, numbered pieces, waste/kept remainder colours
+  from theme, offcut/high-waste badges and material summaries/minimality.
+- Select additional saved designs for joint cutting; their own formula snapshots
+  recalculate each, material lookup stays version-specific. Current saved design
+  excluded to prevent counting it twice. Missing setups/unknowns stay explicit.
+- Offcuts can be entered with a source/label for THIS SESSION, not inventory.
+  Piece tick marks are session-only; no production history claim.
+- workshop_settings_page.dart / data/workshop_settings.dart: sourced saw setup
+  per material kind and UnitConversion per material code. Atomic native JSON
+  settings file in application support directory; no guessed values seeded.
+
+### Files / checks / practical limits
+- New tests: version_preservation_test.dart, production_screens_test.dart,
+  version_workflow_test.dart (390 px layouts, approval refusal, formula save,
+  settings round trip, bar geometry). Final full test run recorded below.
+- No engine change, no schema change, no commit/push. No sliding work started.
+- Not tested: actual Windows/mobile run, printer, live workshop input or
+  performance on large batches. These are functional first-pass screens, not
+  a claim of reference visual parity or production approval.
+- Workshop settings file is NOT yet included in design/catalogue backups.
+  Offcut inventory persistence and durable saw progress remain future work.
+- Material-code collisions across profile/steel need a domain decision; steel
+  angle metadata is absent in engine results (shown as unresolved/experimental).
+- Rule editors cover end deductions, opening types and quantity expression;
+  optional steel minimum length / accessory condition-range UI is not exposed yet.
+- For any deeper engine contract change, propose in handoff; do not edit engine.
+
+### Final verification / follow-up
+- dart format applied; flutter analyze clean. Full app suite: 55 passed.
+  Final focused rerun covers version workflows, phone screens and preservation.
+- Desktop examples use a six-column verification table; phone uses cards.
+- Updating an existing material rule retains optional conditions / steel minimum
+  length that this first-pass editor does not expose.
+- No modifications under packages/pvc_engine (git diff checked), no commit/push.
+- Settings are stored as a separate atomic app-support JSON document, not SQLite;
+  back up that file separately until workshop settings enter the backup contract.
+- An engine follow-up is proposed: explicit steel cut-angle metadata, and a
+  validated material identity spanning profile/steel/accessory codes. No engine
+  change was made here. Perge/sliding UI remains deliberately untouched.
+
+## Claude end-to-end run on real Windows — 2026-12-05 (Codex batch: catalogue, approval, materials, purchase, cutting)
+
+Release build of the current working tree, run by Claude with computer use
+on the owner's PC. The owner's database was copied first (scratchpad
+`db-before-e2e`). Test data left in the real app: profiles F-TEST/S-TEST/
+M-TEST (F-TEST bar 6500), example `ex.tilt600`, formula `sash.span`, saw
+`saw.pvc`, conversions for F/S/M-TEST (6.5 m bars), designs «طلبية أ»
+(1200×1500, 2 sashes) and «طلبية ب» (1800×1500, 3 sashes) on «نظام تجربة».
+
+### Passed (checked by hand against the numbers)
+1. Catalogue: 3 profiles added with roles; unknown thickness/bar shown as
+   «غير معروفة/غير معروف»; bar length 6500 saved.
+2. Example 600 frame–frame = 532 ✓; formula `sash.span` saved into the
+   version with target «مقاس الضلفة», variables narrowed to the target;
+   after killing and relaunching the app both persist and the formula is
+   checked against the example (two ✓ rows). Approval refused with 11
+   reasons (9 unverified values + no mullion/glass example).
+3. Design «طلبية أ»: materials frame 5400 mm/4, sash 7940/8 (553×1432),
+   mullion 1422/1 ✓; purchase without conversions lists each code as
+   missing ✓; with saw + conversions: 1 / 2 / 1 bars (lower bound) ✓;
+   cutting: F-TEST one bar 1500,1500,1200,1200, kept offcut 1077, waste
+   23.0 mm, «مثالي مثبت» ✓.
+4. «طلبية ب» + «طلبية أ» combined: 8 frame pieces numbered 1–8, each once,
+   origins «الحالي»/«طلبية أ», 2 bars proven minimal, mullion 3 pieces in
+   one bar; the open design is excluded from the list (no double count) ✓.
+
+### Findings (app, for Codex)
+- P2: «تصميم جديد» resets to the built-in Atlantik template instead of the
+  catalogue system the user chose; the second order was saved on the wrong
+  system until switched by hand (its materials would not resolve). Keep the
+  user's chosen catalogue version for new designs; only drop a historical
+  version that came from opening an old design.
+- P2: the company tile in the catalogue collapses after every save (each
+  profile/edit needs re-expanding).
+- P2: raw fractions shown to users: purchase metres «3383/625 م», conversion
+  «1 عمود = 13/2 م». Use `toDecimalString()` (exact value secondary).
+- P2: approval asks for the approver name before showing blockers; show
+  `approvalBlockers` first and only ask for a name when it is empty.
+- P3: reused hint «الاسم (مثلاً: مطبخ أبو أحمد)» on profile code, approver
+  and formula-ID dialogs; English labels: role `frame` in the profile edit
+  dropdown, saw `pvcProfile`, rule `deductions` in the checks table; the
+  «غير محسوب» heading shows with an empty list; saved formulas are not
+  listed on the system card; bar diagrams read right-to-left (remainder
+  first) — consider drawing the bar start on the right or labelling it.
+
+### Fixed by Claude (engine)
+- `approvalBlockers` showed code keys and evidence names (frameCornerAngle,
+  referenceDocument). Added `formulaLabelAr(key)` and
+  `evidenceLabelAr(level)` (system_definition.dart) and used them; test
+  asserts Arabic names and no code keys. Codex can reuse both helpers.
+
+### Checks
+- Format clean. Engine 194 passed. App analyze clean; full suite 55 passed
+  (one run failed «save, edit, save again…» under memory pressure — 463 MB
+  free — then passed alone and in a full re-run: timing-sensitive test).
+- Not committed.
+
+## Codex — Windows findings fixes + durable production state (2026-12-05)
+
+Read AGENTS.md and the preceding Codex/Claude real-Windows notes before edits.
+Scope: apps/pvc_diamond plus this handoff. Pre-existing Claude engine changes
+are untouched. No commit/push, and the owner's live database was not opened.
+
+### Windows findings addressed
+- Designer keeps a separate last catalogue-selected SystemDefinition. Opening
+  a historical design changes only the active design system. New uses the last
+  catalogue selection, persisted in SQLite and restored at app startup. A failed
+  preference read blocks saving until the user selects a system explicitly.
+- Catalogue company expansion uses a PageStorageKey per company plus an explicit
+  expanded-ID set; consecutive profile saves leave the company expanded.
+- DecimalAmount displays Rational.toDecimalString(places:2); exact rational is
+  secondary small text only when the displayed decimal is approximate.
+- Approval blockers are visible before any action; approval is disabled while
+  blockers exist. Reviewer name is requested only after the blockers check passes.
+- Shared dialogs use the actual heading as field label/hint; profile/saw/check
+  roles are Arabic, empty unresolved headings are hidden, stored formulas are
+  shown with ID/target/expression/source, and the bar start is labelled.
+- Reused engine formulaLabelAr / evidenceLabelAr, removed duplicated translation
+  maps (formula key ordering remains an app list, not a translation dictionary).
+
+### SQLite schema 3 / production_repository.dart
+- Explicit 1->2->3 and 2->3 migrations add workshop_records, stock_offcuts and
+  cut_jobs without replacing designs or catalogue. Settings, preferred system,
+  batch selections, stock sources, immutable plans, checkmarks and confirmations
+  are durable. consumed_by references the cut job.
+- Legacy workshop JSON is read once into SQLite at native startup; original file
+  is retained. New settings edits write SQLite, not a parallel JSON settings file.
+- Cutting identity uses saved design/input geometry, version/material bindings
+  and physical saw settings. Cosmetic names/approval/provenance do not clear
+  progress; calculation output changes alone do not rewrite a stored saw plan.
+- Confirmed jobs are locked and confirmation is idempotent. One transaction
+  validates/consumes available source offcuts, marks completion and inserts kept
+  remainders. Cancellation or ordinary piece checkmarks do NOT add stock.
+- Two jobs cannot consume the same offcut. Backups validate plan bounds,
+  quantities/checkmark references, stock/job links and confirmed remainders.
+- Saved designs are required before recording saw progress/confirming production;
+  unsaved designs still preview a plan and display the save-first instruction.
+
+### Backup format 3
+- A transaction captures designs/catalogue and all production records consistently.
+  Format 3 preserves saved-design IDs so restored cut identities still resolve.
+- Restore validates first, takes a safety backup, then restores everything in one
+  SQLite transaction. Formats 1/2 remain readable and preserve current production
+  state when those older files contain none of it.
+- Production settings/offcuts/checkmarks are now INCLUDED (previous limitation
+  above is superseded). Existing plain-JSON backup encryption limitation remains.
+
+### Tests / evidence
+- production_persistence_test.dart: actual SQLite file close/reopen, v1/v2 schema
+  upgrades preserving designs, legacy JSON migration, backup v1/v2/v3 compatibility,
+  exact state restore, corrupt-state rejection, idempotent confirmation and
+  conflicting offcut consumption.
+- windows_findings_ui_test.dart: preferred catalogue version across New / opening
+  an old design / restarting widgets; two consecutive profile additions; saved
+  formula display; decimal formatting; blocked approval; Arabic roles; cut marks
+  across route restart; cancelled/completed confirmation and 390px layout.
+- widget_test.dart startup helper now allows real SQLite work to finish rather
+  than relying on fake-frame timing for the new async preference initialization.
+- Final format/analyze/full-suite results follow below.
+- Not repeated here: real Windows process/UI run, actual mobile device, printer,
+  power-loss testing, production catalogue verification or performance at scale.
+  Reopening a real SQLite file and widget tests are not claimed as device tests.
+
+### Final checks for this increment
+- dart format lib test: clean after fixes.
+- flutter analyze --no-pub: No issues found.
+- flutter test --no-pub --concurrency=2: 70 passed (full suite).
+- git diff --check: passed (line-ending advisory only for this handoff).
+- Automated 390px tests and actual temporary SQLite close/reopen passed; no
+  fresh real-device/Windows process run, live user DB migration or printer test.
+- No commit or push. Existing Claude engine edits were preserved without changes.
+
+## Claude review + Windows re-test of Codex's fix batch (persistence, UI) — 2026-12-05
+
+Review and real-device run only; no source changed in this step.
+
+### Checks
+- Format clean (72 files). Engine 194 passed. App analyze clean, 70 passed.
+- Owner DB copied first (scratchpad `db-before-v3`). Real upgrade v2 -> v3:
+  3 designs kept; tables workshop_records, stock_offcuts, cut_jobs created;
+  legacy settings imported (saw.pvc, F/S/M-TEST conversions).
+
+### Confirmed fixed on Windows
+- Catalogue company tile stays open after saving; profile role shows «ضلفة»;
+  saved formulas listed on the version card.
+- Approval page shows the Arabic blockers first and disables the button;
+  checks table rule reads «الخصومات».
+- Choosing a catalogue system then «تصميم جديد» keeps «نظام تجربة».
+
+### P1 — cutting plans cannot be saved when the saw has a start trim
+- Symptom (Windows, saw.pvc trim 10 mm): cutting tab shows «تعذّر حفظ خطة
+  القص. لم يُسجَّل أي قص أو باقٍ.», tick boxes disabled; cut_jobs stays 0,
+  so no cut can be confirmed and no offcut reaches stock.
+- Cause: `CutPlacement.startMicrometres` is measured from the bar start
+  AFTER the trim (engine cursor starts at 0 — see cutting.dart doc).
+  `plansFromJson` in production_repository.dart sets `var end = trim * 1000`
+  and rejects `start < end`, so the first piece (start 0) fails validation.
+  Tests never used a non-zero trim.
+- Fix: validate in the engine's frame of reference: `end = 0`, and
+  `start + mm*1000 <= (length - trim)*1000 - remainder`. Add tests with
+  trim > 0 (new bar) and trim 0 (offcut), plus a save/confirm/restart run.
+  The engine contract is unchanged; Claude will add a clearer
+  `absoluteStartMicrometres` helper only if Codex asks.
+
+### Minor
+- Switching the system on an untouched new design triggers the discard
+  dialog («تعديلات على «تصميم جديد» لم تُحفظ»); treat a system switch on a
+  pristine new design as not dirty, or reword.
+- Not yet re-tested on Windows because of the P1: confirm-cut, offcut into
+  stock, re-confirm without duplicates, restart persistence, backup/restore
+  of production data.
+
+
+## Codex fix after Claude Windows review — 2026-12-05
+
+### P1: start-trim cutting persistence
+- Fixed apps/pvc_diamond/lib/data/production_repository.dart: placements use the
+  engine coordinate frame AFTER trim. Start validation at zero and bound cuts
+  and remainders by (lengthMm - trimMm), preserving overlap checks.
+- Fixed apps/pvc_diamond/lib/features/production/production_page.dart: diagram
+  converts relative placements to physical bar positions by adding trimMm.
+- production_persistence_test.dart: new 10 mm trim regression with 3.2 mm kerf,
+  actual SQLite close/reopen before and after confirmation, checked cuts, saved
+  offcut (5883 mm), backup/restore, and idempotent confirmation. Added invalid
+  cut/remainder bounds tests; existing zero-trim source-offcut path retained.
+- production_screens_test.dart: 390px diagram verifies physical trim offset.
+- windows_findings_ui_test.dart: existing phone cut/check/cancel/confirm workflow
+  now uses a 10 mm start trim instead of zero.
+
+### Checks
+- dart format lib test: clean.
+- flutter analyze --no-pub: No issues found.
+- Full Flutter suite: 73 passed, including 390px tests.
+- Engine suite: 194 passed; no engine source was modified.
+- git diff --check: passed (handoff line-ending advisory only).
+
+### Limits / next review
+- Actual Windows app process, owner database, and physical saw NOT exercised in
+  this fix. Claude should repeat Windows confirmation, stock entry, restart and
+  backup/restore against a safely copied database with saw trim 10 mm.
+- Minor pristine-design discard prompt reported by Claude remains for a separate
+  UI follow-up; this increment addresses the blocking cut persistence defect.
+- No commit or push. Existing uncommitted work preserved.
+
+
+## Codex follow-up: reuse confirmed offcut and pristine system switch — 2026-12-05
+- Re-read Claude's Windows review and verified the existing P1 fix still uses
+  end = 0 and (length - trim) bounds; physical diagram adds trim at display only.
+- App-only change: designer_page.dart updates the clean baseline after selecting
+  a catalogue system ONLY for an untouched, unsaved new design. Edited or saved
+  designs keep their existing dirty-state protection.
+- windows_findings_ui_test.dart now explicitly requires no discard dialog after
+  choosing a system then New (previous test tolerated dismissing that dialog).
+- production_persistence_test.dart extends the actual SQLite restart regression:
+  the confirmed 5883mm offcut is used by the next order before any new bar, with
+  trim 0 despite saw trim 10; saving/confirming consumes that exact inventory ID.
+- Existing tests cover marking, confirmation, close/reopen, idempotence and backup.
+- Native Windows UI attempt: both CUA and node_repl/@oai/sky failed at tool
+  initialization: "failed to write kernel assets: The system cannot find the path
+  specified. (os error 3)". No app UI action or owner database changes performed.
+  Thus no fresh native process/restart/backup UI verification is claimed.
+- No engine changes, commit or push. Check results recorded below.
+
+### Follow-up checks
+- dart format lib test: clean after formatting the extended persistence test.
+- flutter analyze --no-pub: No issues found (130.1s).
+- flutter test --no-pub --concurrency=2: all 73 passed, including next-order
+  offcut reuse and no pristine-design discard dialog, with 390px UI coverage.
+- One overlapping test invocation could not replace native_assets/windows/
+  sqlite3.dll while another test run held it. That invocation did not run tests;
+  the separate full run completed successfully. No production database touched.
+- git diff --check: passed, handoff line-ending advisory only.
+
+
+## Claude review + Windows re-test of the start-trim fix — 2026-12-05
+
+### Code review
+- production_repository.dart `plansFromJson`: validation now uses the engine
+  frame (cursor from 0, bound `(lengthMm - trimMm)*1000 - remainder`). Correct.
+- production_page.dart diagram adds `trimMm*1000` to the relative start. Correct.
+- Engine 194 passed, app 73 passed, `flutter analyze` clean (re-run by Claude).
+
+### Windows (release build, owner DB copied first; saw.pvc trim 10 mm, kerf 3.2)
+- «طلبية أ»: plan saved (cut_jobs row 1), tick survived app restart.
+- Confirm: job confirmed; stock got exactly one row each: F-TEST 1077,
+  M-TEST 5064, S-TEST 4821 (6500 − 10 − 5400 − 4×3.2 = 1077.2 → 1077).
+- «طلبية ب»: M-TEST cut from offcut 5064 (left 2213), S-TEST from 4821
+  (left 515); F-TEST correctly did not use 1077 (no piece fits).
+- Backup → restore: confirmed job, 3 offcuts and settings preserved;
+  automatic before-restore backup created.
+- P1 closed.
+
+### Minor findings (Codex, UI)
+1. Restore dialog says only "designs will be replaced", but restore also
+   replaces the catalogue, stock offcuts and cut jobs. Say so.
+2. Stock lines show internal ids (`cut_1_0_1`). Show the readable source
+   («من خطة 1 · عود 1») and keep the id hidden or secondary.
+3. (Still open) system switch on a pristine new design triggers the
+   discard dialog.
+- Addendum (Claude, Windows, same 21:15 build which already contains Codex's
+  21:09 follow-up): choose «نظام تجربة» from the catalogue on a pristine new
+  design, then «تصميم جديد» → no discard dialog. Minor 3 closed.
+- Still open for Codex: minor 1 (restore dialog wording) and minor 2 (readable
+  offcut names instead of `cut_1_0_1`). Codex's 21:09 report predates them.
+
+
+## Codex: restore scope and readable inventory labels — 2026-12-05
+- Read Claude's latest Windows review: previous trim/offcut/backup/pristine-new
+  checks were performed by Claude, not a new Codex native run.
+- apps/pvc_diamond/lib/features/library/saved_designs_page.dart: confirmation
+  names catalogue, workshop settings, offcut stock, cutting plans and checked
+  cuts in addition to designs. It states automatic backup of current state is
+  made first. Conditional wording preserves accuracy for legacy backups without
+  those sections. Backup information card also describes the complete scope.
+- apps/pvc_diamond/lib/features/production/production_page.dart: inventory shows
+  material code, length and persisted human-readable source (plan/bar for generated
+  offcuts), hiding the internal cut_* ID. Sources refresh on load, manual addition
+  and confirmation; inventory identity and cutting references remain unchanged.
+- apps/pvc_diamond/test/windows_findings_ui_test.dart: 390px restore dialog test;
+  existing 390px production workflow now asserts readable F-TEST / 1077mm / plan1
+  bar1 source and no internal ID, and preserves stock count through confirmation.
+- No engine changes, native Windows rerun, commit or push in this increment.
+
+- dart format lib test: formatted final edits; flutter analyze --no-pub:
+  No issues found (164.6s); direct dart analyze lib test also clean.
+
+- First full run exposed a test-fixture error: addOffcut correctly rejects the
+  reserved cut_* namespace. Corrected the fixture to generate its 1077mm remnant
+  through planCutting -> ensureJob -> confirm, testing the real persisted source.
+  Final direct Dart analysis after that correction: No issues found.
+- Final full flutter test --no-pub --concurrency=2: 74 passed, including both
+  390px regressions. git diff --check passed (handoff line-ending advisory).
+
+## Claude review + Windows check of restore scope / inventory labels — 2026-12-05
+- Re-ran: analyze clean, app 74 passed; release build rebuilt.
+- Windows: cutting tab lists «F-TEST · 1077 مم · ناتج قص مؤكد: خطة 1، عود 1»
+  (no cut_* id). Restore dialog names catalogue, workshop settings, offcut
+  stock, cutting plans and checked cuts + automatic backup first (cancelled,
+  nothing restored). Backup card text updated.
+- All findings from the Windows E2E rounds are now closed.

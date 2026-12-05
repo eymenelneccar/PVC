@@ -736,7 +736,10 @@ final class WorkshopCatalogue {
     }
     for (final e in s.definition.formulaProvenance.entries) {
       if (!e.value.isVerified) {
-        reasons.add('قيمة ${e.key} غير موثّقة (${e.value.evidence.name}).');
+        reasons.add(
+          'قيمة «${formulaLabelAr(e.key)}» غير موثّقة '
+          '(${evidenceLabelAr(e.value.evidence)}).',
+        );
       }
     }
     final covered = {for (final e in s.examples) e.target};

@@ -56,7 +56,17 @@ class _ProfileDialogState extends State<ProfileDialog> {
                 initialValue: role,
                 items: [
                   for (final r in ProfileRole.values)
-                    DropdownMenuItem(value: r, child: Text(r.name)),
+                    DropdownMenuItem(
+                      value: r,
+                      child: Text(switch (r) {
+                        ProfileRole.frame => 'حلق',
+                        ProfileRole.sash => 'ضلفة',
+                        ProfileRole.mullion => 'قاطع',
+                        ProfileRole.bead => 'حلية الزجاج',
+                        ProfileRole.threshold => 'عتبة',
+                        ProfileRole.extension => 'توسعة',
+                      }),
+                    ),
                 ],
                 onChanged: (v) => role = v!,
                 decoration: const InputDecoration(labelText: 'وظيفة القطاع'),

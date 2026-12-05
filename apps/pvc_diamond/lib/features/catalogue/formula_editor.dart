@@ -1,26 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
-const formulaLabels = <String, String>{
-  'frameCornerAngle': 'زاوية الحلق',
-  'sashCornerAngle': 'زاوية الضلفة',
-  'mullionEndAngle': 'زاوية نهاية القاطع',
-  'sashDeductionAtFrame': 'خصم الضلفة عند الحلق لكل جهة',
-  'sashDeductionAtMullion': 'خصم الضلفة عند القاطع لكل جهة',
-  'mullionDeductionAtFrame': 'خصم القاطع عند الحلق لكل طرف',
-  'mullionDeductionAtMullion': 'خصم القاطع عند القاطع لكل طرف',
-  'sashGlassDeductionPerSide': 'خصم زجاج الضلفة لكل جهة',
-  'fixedGlassDeductionAtFrame': 'خصم الزجاج الثابت عند الحلق لكل جهة',
-  'fixedGlassDeductionAtMullion': 'خصم الزجاج الثابت عند القاطع لكل جهة',
-  'weldAllowancePerWeldedEnd': 'سماحية اللحام لكل طرف ملحوم',
-};
-String evidenceLabel(String evidence) => switch (evidence) {
-  'assumption' => 'افتراض',
-  'referenceDocument' => 'مرجع غير متحقق',
-  'catalogueVerified' => 'موثق بالكتالوج',
-  'workshopVerified' => 'متحقق بالورشة',
-  _ => 'غير معروف',
-};
+const formulaKeys = <String>[
+  'frameCornerAngle',
+  'sashCornerAngle',
+  'mullionEndAngle',
+  'sashDeductionAtFrame',
+  'sashDeductionAtMullion',
+  'mullionDeductionAtFrame',
+  'mullionDeductionAtMullion',
+  'sashGlassDeductionPerSide',
+  'fixedGlassDeductionAtFrame',
+  'fixedGlassDeductionAtMullion',
+  'weldAllowancePerWeldedEnd',
+];
 
 /// Only changed values lose their previous evidence. Never changes the source.
 SystemDefinition updateFormulaValues(
@@ -30,7 +23,7 @@ SystemDefinition updateFormulaValues(
 ) {
   final json = systemDefinitionToJson(source);
   for (final e in values.entries) {
-    if (!formulaLabels.containsKey(e.key)) {
+    if (!formulaKeys.contains(e.key)) {
       throw ArgumentError('Unknown formula');
     }
     final old = json[e.key] as Map<String, Object?>?;
@@ -65,7 +58,7 @@ class _FormulaEditorState extends State<FormulaEditor> {
   final source = TextEditingController();
   late final json = systemDefinitionToJson(widget.system);
   late final fields = {
-    for (final key in formulaLabels.keys)
+    for (final key in formulaKeys)
       key: TextEditingController(
         text:
             ((json[key] as Map?)?[key.endsWith('Angle') ? 'degrees' : 'mm'])
@@ -106,14 +99,16 @@ class _FormulaEditorState extends State<FormulaEditor> {
                 controller: e.value,
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(
-                  labelText: formulaLabels[e.key],
+                  labelText: formulaLabelAr(e.key),
                   suffixText: e.key.endsWith('Angle') ? 'درجة' : 'مم',
                   helperText: json[e.key] == null
                       ? 'غير معروف؛ تركه فارغاً يبقيه مجهولاً'
-                      : evidenceLabel(
-                          ((json[e.key] as Map)['provenance']
-                                  as Map)['evidence']
-                              as String,
+                      : evidenceLabelAr(
+                          EvidenceLevel.values.byName(
+                            ((json[e.key] as Map)['provenance']
+                                    as Map)['evidence']
+                                as String,
+                          ),
                         ),
                 ),
                 validator: (text) {

@@ -1,3 +1,6 @@
+import 'system_edits.dart';
+import 'material_rules_page.dart';
+import 'version_checks_page.dart';
 import 'expression_sandbox.dart';
 import 'formula_editor.dart';
 import 'dart:convert';
@@ -18,6 +21,7 @@ class CataloguePage extends StatefulWidget {
 class _CataloguePageState extends State<CataloguePage> {
   WorkshopCatalogue? _catalogue;
   String? _company;
+  final _expandedCompanies = <String>{};
   String? _error;
   bool _busy = false;
   @override
@@ -208,10 +212,9 @@ class _CataloguePageState extends State<CataloguePage> {
         if (system.companyId != company.id)
           system
         else
-          CatalogueSystem(
-            companyId: company.id,
-            derivedFrom: system.derivedFrom,
-            definition: systemDefinitionFromJson(
+          replaceVersionDefinition(
+            system,
+            systemDefinitionFromJson(
               systemDefinitionToJson(system.definition)
                 ..['reference'] = {
                   ...systemReferenceToJson(system.definition.reference),
@@ -255,11 +258,7 @@ class _CataloguePageState extends State<CataloguePage> {
         systems: [
           for (final old in c.systems)
             old.key == system.key
-                ? CatalogueSystem(
-                    companyId: old.companyId,
-                    derivedFrom: old.derivedFrom,
-                    definition: systemDefinitionFromJson(json),
-                  )
+                ? replaceVersionDefinition(old, systemDefinitionFromJson(json))
                 : old,
         ],
         profiles: c.profiles,
@@ -315,10 +314,9 @@ class _CataloguePageState extends State<CataloguePage> {
           systems: [
             for (final entry in copied.systems)
               entry.id == system.id && entry.version == version
-                  ? CatalogueSystem(
-                      companyId: entry.companyId,
-                      derivedFrom: entry.derivedFrom,
-                      definition: systemDefinitionFromJson(json),
+                  ? replaceVersionDefinition(
+                      entry,
+                      systemDefinitionFromJson(json),
                     )
                   : entry,
           ],
@@ -406,7 +404,9 @@ class _CataloguePageState extends State<CataloguePage> {
               for (final company in _catalogue!.companies)
                 Card(
                   child: ExpansionTile(
-                    key: ValueKey(company.id),
+                    key: PageStorageKey<String>('company-${company.id}'),
+                    initiallyExpanded: _expandedCompanies.contains(company.id),
+                    maintainState: true,
                     title: Text(company.name),
                     leading: IconButton(
                       tooltip: 'تعديل اسم الشركة',
@@ -414,7 +414,14 @@ class _CataloguePageState extends State<CataloguePage> {
                       icon: const Icon(Icons.edit_outlined),
                     ),
                     onExpansionChanged: (open) {
-                      if (open) setState(() => _company = company.id);
+                      setState(() {
+                        if (open) {
+                          _company = company.id;
+                          _expandedCompanies.add(company.id);
+                        } else {
+                          _expandedCompanies.remove(company.id);
+                        }
+                      });
                     },
                     children: [
                       TextButton.icon(
@@ -450,11 +457,96 @@ class _CataloguePageState extends State<CataloguePage> {
                                   spacing: 12,
                                   children: [
                                     TextButton(
+                                      onPressed: _busy
+                                          ? null
+                                          : () async {
+                                              await Navigator.push(
+                                                context,
+                                                MaterialPageRoute<void>(
+                                                  builder: (_) =>
+                                                      MaterialRulesPage(
+                                                        repository:
+                                                            widget.repository,
+                                                        initial: _catalogue!,
+                                                        versionKey: system.key,
+                                                      ),
+                                                ),
+                                              );
+                                              await _load();
+                                            },
+                                      child: const Text(
+                                        'قواعد الحديد والإكسسوار',
+                                      ),
+                                    ),
+                                    TextButton(
                                       onPressed: () => Navigator.pop(
                                         context,
                                         system.definition,
                                       ),
                                       child: const Text('استخدام في التصميم'),
+                                    ),
+                                    TextButton(
+                                      onPressed: _busy
+                                          ? null
+                                          : () async {
+                                              await Navigator.push(
+                                                context,
+                                                MaterialPageRoute<void>(
+                                                  builder: (_) =>
+                                                      VersionChecksPage(
+                                                        repository:
+                                                            widget.repository,
+                                                        initial: _catalogue!,
+                                                        versionKey: system.key,
+                                                      ),
+                                                ),
+                                              );
+                                              await _load();
+                                            },
+                                      child: const Text('الأمثلة والاعتماد'),
+                                    ),
+                                    TextButton(
+                                      onPressed: _busy
+                                          ? null
+                                          : system
+                                                    .definition
+                                                    .reference
+                                                    .approval ==
+                                                FormulaApproval.approved
+                                          ? () => _newVersion(system)
+                                          : () async {
+                                              await Navigator.push(
+                                                context,
+                                                MaterialPageRoute<void>(
+                                                  builder: (_) =>
+                                                      ExpressionSandbox(
+                                                        onSave: (formula) async {
+                                                          final fresh =
+                                                              await widget
+                                                                  .repository
+                                                                  .load();
+                                                          await widget
+                                                              .repository
+                                                              .save(
+                                                                fresh
+                                                                    .putFormula(
+                                                                      system
+                                                                          .key,
+                                                                      formula,
+                                                                    ),
+                                                              );
+                                                        },
+                                                      ),
+                                                ),
+                                              );
+                                              await _load();
+                                            },
+                                      child: Text(
+                                        system.definition.reference.approval ==
+                                                FormulaApproval.approved
+                                            ? 'إصدار جديد للتعديل'
+                                            : 'تأليف معادلة محفوظة',
+                                      ),
                                     ),
                                     TextButton(
                                       onPressed: _busy
@@ -465,11 +557,23 @@ class _CataloguePageState extends State<CataloguePage> {
                                     TextButton(
                                       onPressed: _busy
                                           ? null
+                                          : system
+                                                    .definition
+                                                    .reference
+                                                    .approval ==
+                                                FormulaApproval.approved
+                                          ? null
                                           : () => _renameSystem(system),
                                       child: const Text('تعديل اسم النظام'),
                                     ),
                                     TextButton(
                                       onPressed: _busy
+                                          ? null
+                                          : system
+                                                    .definition
+                                                    .reference
+                                                    .approval ==
+                                                FormulaApproval.approved
                                           ? null
                                           : () => _addProfile(system),
                                       child: const Text('إضافة قطاع'),
@@ -481,6 +585,12 @@ class _CataloguePageState extends State<CataloguePage> {
                                 ))
                                   ListTile(
                                     onTap: _busy
+                                        ? null
+                                        : system
+                                                  .definition
+                                                  .reference
+                                                  .approval ==
+                                              FormulaApproval.approved
                                         ? null
                                         : () => _editProfile(profile),
                                     trailing: const Icon(Icons.edit_outlined),
@@ -499,12 +609,42 @@ class _CataloguePageState extends State<CataloguePage> {
                                     'تعديل المعادلات بإصدار جديد',
                                   ),
                                 ),
+                                if (system.formulas.isNotEmpty) ...[
+                                  const Text(
+                                    'المعادلات المحفوظة',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  for (final authored in system.formulas)
+                                    ListTile(
+                                      key: ValueKey(
+                                        'formula-${system.key}-${authored.id}',
+                                      ),
+                                      title: Text(
+                                        '${authored.id} · ${authored.target.labelAr}',
+                                      ),
+                                      subtitle: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            authored.formula.expression,
+                                            textDirection: TextDirection.ltr,
+                                          ),
+                                          Text(
+                                            authored.formula.provenance.source,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                ],
                                 ExpansionTile(
                                   title: const Text(
                                     'المعادلات وقيمها ومصادرها',
                                   ),
                                   children: [
-                                    for (final key in formulaLabels.keys)
+                                    for (final key in formulaKeys)
                                       Builder(
                                         builder: (context) {
                                           final value =
@@ -515,11 +655,11 @@ class _CataloguePageState extends State<CataloguePage> {
                                           final provenance =
                                               value?['provenance'] as Map?;
                                           return ListTile(
-                                            title: Text(formulaLabels[key]!),
+                                            title: Text(formulaLabelAr(key)),
                                             subtitle: Text(
                                               value == null
                                                   ? 'غير معروف'
-                                                  : '${evidenceLabel(provenance!['evidence'] as String)}\n${provenance['source']}\n${provenance['note']}',
+                                                  : '${evidenceLabelAr(EvidenceLevel.values.byName(provenance!['evidence'] as String))}\n${provenance['source']}\n${provenance['note']}',
                                             ),
                                             trailing: Text(
                                               value == null

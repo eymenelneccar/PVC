@@ -2,20 +2,27 @@ import 'package:flutter/material.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
 import '../../app/theme.dart';
+import '../library/saved_designs_page.dart' show askTitle;
 
 /// In-memory experiment. Does not change catalogue or manufacturing formulas.
 class ExpressionSandbox extends StatefulWidget {
-  const ExpressionSandbox({super.key});
+  const ExpressionSandbox({this.onSave, super.key});
+  final Future<void> Function(SystemFormula)? onSave;
   @override
   State<ExpressionSandbox> createState() => _ExpressionSandboxState();
 }
+
+final _allVariables = {
+  for (final t in FormulaTarget.values)
+    for (final v in t.vocabulary.variables) v.name: v,
+}.values.toList();
 
 class _ExpressionSandboxState extends State<ExpressionSandbox> {
   final expression = TextEditingController(
     text: 'span - deductStart - deductEnd',
   );
   late final values = {
-    for (final v in windowPieceVocabulary.variables)
+    for (final v in _allVariables)
       v.name: TextEditingController(
         text: switch (v.name) {
           'span' => '600',
@@ -28,12 +35,14 @@ class _ExpressionSandboxState extends State<ExpressionSandbox> {
       ),
   };
   FormulaUnit unit = FormulaUnit.mm;
+  FormulaTarget target = FormulaTarget.experiment;
   MillimetrePolicy policy = MillimetrePolicy.exact;
   FormulaException? error;
   String? result;
   String? detail;
   String? inputError;
 
+  Future<String?> _ask(String label) => askTitle(context, label, '');
   @override
   void initState() {
     super.initState();
@@ -76,7 +85,7 @@ class _ExpressionSandboxState extends State<ExpressionSandbox> {
     try {
       final compiled = CompiledFormula.compile(
         expression.text,
-        windowPieceVocabulary,
+        target.vocabulary,
         resultUnit: unit,
       );
       final data = <String, Object>{};
@@ -211,6 +220,61 @@ class _ExpressionSandboxState extends State<ExpressionSandbox> {
               'التعبير تُكتب بوحدتها مثل 34mm، وقيم المتغيرات تحت بوحداتها.',
               style: TextStyle(color: Palette.muted),
             ),
+            if (widget.onSave != null) ...[
+              DropdownButtonFormField<FormulaTarget>(
+                initialValue: target,
+                decoration: const InputDecoration(labelText: 'هدف المعادلة'),
+                items: [
+                  for (final t in FormulaTarget.values)
+                    DropdownMenuItem(value: t, child: Text(t.labelAr)),
+                ],
+                onChanged: (v) {
+                  target = v!;
+                  unit = target.resultUnit;
+                  _calculate();
+                },
+              ),
+              FilledButton(
+                onPressed: error != null
+                    ? null
+                    : () async {
+                        final id = await _ask('معرّف المعادلة');
+                        if (id == null || !mounted) return;
+                        final source = await _ask('المصدر وملاحظة التعديل');
+                        if (source == null || !mounted) return;
+                        try {
+                          await widget.onSave!(
+                            SystemFormula(
+                              target: target,
+                              formula: SourcedFormula(
+                                id: id,
+                                expression: expression.text,
+                                resultUnit: target.resultUnit,
+                                rounding: policy,
+                                provenance: Provenance(
+                                  source: source,
+                                  evidence: EvidenceLevel.assumption,
+                                  note: 'تأليف يدوي تجريبي',
+                                ),
+                              ),
+                            ),
+                          );
+                          if (context.mounted) Navigator.pop(context);
+                        } catch (_) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'تعذّر حفظ المعادلة؛ تحقق من الهدف والمعرّف والوحدة.',
+                                ),
+                              ),
+                            );
+                          }
+                        }
+                      },
+                child: const Text('حفظ في الإصدار'),
+              ),
+            ],
             const SizedBox(height: 16),
             TextField(
               key: const ValueKey('expression'),
@@ -308,7 +372,7 @@ class _ExpressionSandboxState extends State<ExpressionSandbox> {
               'المتغيرات وقيم التجربة',
               style: Theme.of(context).textTheme.titleMedium,
             ),
-            for (final v in windowPieceVocabulary.variables)
+            for (final v in target.vocabulary.variables)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Row(

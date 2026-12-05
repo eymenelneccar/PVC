@@ -1,3 +1,4 @@
+import '../production/production_page.dart';
 import '../../data/catalogue_repository.dart';
 import '../catalogue/catalogue_page.dart';
 import 'dart:convert';
@@ -48,6 +49,9 @@ class _DesignerPageState extends State<DesignerPage> {
   String? _savedJson;
   bool _saving = false;
   SystemDefinition _activeSystem = experimentalAtlantik750;
+  SystemDefinition _preferredSystem = experimentalAtlantik750;
+  bool _preferenceReady = false;
+  bool _preferenceLoadFailed = false;
   SystemReference get sampleSystem => _activeSystem.reference;
 
   @override
@@ -55,6 +59,27 @@ class _DesignerPageState extends State<DesignerPage> {
     super.initState();
     _applyPreset(layoutPresets.first, notify: false);
     _savedJson = _designJson(_resolve());
+    _restorePreference();
+  }
+
+  Future<void> _restorePreference() async {
+    try {
+      final preferred = await widget.storage?.production.preferredSystem();
+      if (!mounted) return;
+      setState(() {
+        _preferredSystem = preferred ?? experimentalAtlantik750;
+        _activeSystem = _preferredSystem;
+        _savedJson = _designJson(_resolve());
+        _preferenceReady = true;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _preferenceReady = true;
+          _preferenceLoadFailed = true;
+        });
+      }
+    }
   }
 
   @override
@@ -177,6 +202,10 @@ class _DesignerPageState extends State<DesignerPage> {
   bool _isDirty(ResolvedLayout layout) => _designJson(layout) != _savedJson;
 
   Future<void> _save() async {
+    if (_preferenceLoadFailed) {
+      _toast('تعذّر قراءة النظام المفضّل. اختر النظام من الكتالوج قبل الحفظ.');
+      return;
+    }
     final storage = widget.storage;
     if (storage == null) {
       _toast(
@@ -341,7 +370,7 @@ class _DesignerPageState extends State<DesignerPage> {
 
   Future<void> _newDesign() async {
     if (!await _confirmDiscard() || !mounted) return;
-    _activeSystem = experimentalAtlantik750;
+    _activeSystem = _preferredSystem;
     _reset();
     setState(() {
       _savedId = null;
@@ -506,6 +535,9 @@ class _DesignerPageState extends State<DesignerPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_preferenceReady) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     final layout = _resolve();
     final phone = MediaQuery.sizeOf(context).width < 520;
     return Scaffold(
@@ -544,6 +576,39 @@ class _DesignerPageState extends State<DesignerPage> {
         ),
         actions: [
           IconButton(
+            tooltip: 'مواد وشراء وقص',
+            icon: const Icon(Icons.factory_outlined),
+            onPressed: () {
+              final storage = widget.storage;
+              final layout = _resolve();
+              if (storage == null || !layout.isValid) {
+                _toast('يتطلب التصنيع نسخة الجهاز وتصميماً صالحاً.');
+                return;
+              }
+              try {
+                final calc = calculateGridWindow(
+                  layout.toDesign(sampleSystem),
+                  _activeSystem,
+                );
+                Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => ProductionPage(
+                      catalogueRepository: CatalogueRepository(
+                        storage.repository.db,
+                      ),
+                      designRepository: storage.repository,
+                      calculation: calc,
+                      currentSavedId: _savedId,
+                    ),
+                  ),
+                );
+              } on EngineRejection {
+                _toast('التصميم غير محسوب؛ راجع المقاسات والنظام.');
+              }
+            },
+          ),
+          IconButton(
             tooltip: 'الشركات والأنظمة',
             icon: const Icon(Icons.account_tree_outlined),
             onPressed: () async {
@@ -552,6 +617,7 @@ class _DesignerPageState extends State<DesignerPage> {
                 _toast('الكتالوج المحلي متاح في نسخة الجهاز.');
                 return;
               }
+              final pristineNew = _savedId == null && !_isDirty(_resolve());
               if (!await _confirmDiscard() || !context.mounted) return;
               final selected = await Navigator.push<SystemDefinition>(
                 context,
@@ -562,9 +628,21 @@ class _DesignerPageState extends State<DesignerPage> {
                 ),
               );
               if (selected != null && mounted) {
-                setState(() {
-                  _activeSystem = selected;
-                });
+                try {
+                  await storage.production.chooseSystem(selected);
+                  if (mounted) {
+                    setState(() {
+                      _preferredSystem = selected;
+                      _preferenceLoadFailed = false;
+                      _activeSystem = selected;
+                      if (pristineNew) {
+                        _savedJson = _designJson(_resolve());
+                      }
+                    });
+                  }
+                } catch (_) {
+                  if (mounted) _toast('تعذّر حفظ اختيار النظام. أعد المحاولة.');
+                }
               }
             },
           ),

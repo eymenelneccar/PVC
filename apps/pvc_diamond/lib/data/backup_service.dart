@@ -1,3 +1,5 @@
+import 'production_repository.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:pvc_engine/pvc_engine.dart';
 import 'catalogue_repository.dart';
 import 'dart:convert';
@@ -9,7 +11,7 @@ import 'database.dart';
 import 'design_repository.dart';
 
 const backupFormat = 'pvc-diamond-backup';
-const backupFormatVersion = 2;
+const backupFormatVersion = 3;
 
 /// One backup file on disk.
 class BackupFile {
@@ -39,23 +41,27 @@ class BackupService {
   AppDatabase get _db => repository.db;
 
   Future<BackupFile> create({String label = 'backup'}) async {
-    final rows = await repository.allRows();
     final now = _clock().toUtc();
-    final doc = {
-      'format': backupFormat,
-      'version': backupFormatVersion,
-      'createdAt': now.toIso8601String(),
-      'catalogue': (await CatalogueRepository(_db).load()).toJson(),
-      'designs': [
-        for (final r in rows)
-          {
-            'title': r.title,
-            'createdAt': r.createdAt.toUtc().toIso8601String(),
-            'updatedAt': r.updatedAt.toUtc().toIso8601String(),
-            'snapshot': jsonDecode(r.snapshotJson),
-          },
-      ],
-    };
+    final doc = await _db.transaction(() async {
+      final rows = await repository.allRows();
+      return {
+        'format': backupFormat,
+        'version': backupFormatVersion,
+        'createdAt': now.toIso8601String(),
+        'catalogue': (await CatalogueRepository(_db).load()).toJson(),
+        'production': await ProductionRepository(_db).exportState(),
+        'designs': [
+          for (final r in rows)
+            {
+              'id': r.id,
+              'title': r.title,
+              'createdAt': r.createdAt.toUtc().toIso8601String(),
+              'updatedAt': r.updatedAt.toUtc().toIso8601String(),
+              'snapshot': jsonDecode(r.snapshotJson),
+            },
+        ],
+      };
+    });
     await directory.create(recursive: true);
     final stamp = now
         .toIso8601String()
@@ -71,7 +77,7 @@ class BackupService {
       flush: true,
     );
     await temp.rename(target.path);
-    return BackupFile(target.path, now, rows.length);
+    return BackupFile(target.path, now, (doc['designs'] as List).length);
   }
 
   Future<List<BackupFile>> list() async {
@@ -106,6 +112,15 @@ class BackupService {
         : WorkshopCatalogue.fromJson(
             header['catalogue'] as Map<String, Object?>,
           );
+    Map<String, Object?>? production;
+    if (header['version'] == 3) {
+      if (header['production'] is! Map<String, Object?>) {
+        throw const FormatException('Missing production state');
+      }
+      production = header['production'] as Map<String, Object?>;
+      ProductionRepository.validateState(production);
+    }
+    final ids = <int>{};
     final rows = <SavedDesignsCompanion>[];
     for (final (i, d) in designs.indexed) {
       final title = d['title'];
@@ -114,14 +129,24 @@ class BackupService {
       final snapshotJson = d['snapshot'];
       if (title is! String ||
           title.trim().isEmpty ||
+          title.trim().length > 120 ||
           created is! String ||
           updated is! String ||
           snapshotJson is! Map<String, Object?>) {
         throw FormatException('Backup design #$i is incomplete.');
       }
       final snapshot = DesignRepository.decode(jsonEncode(snapshotJson));
+      int? id;
+      if (header['version'] == 3) {
+        final value = d['id'];
+        if (value is! int || value <= 0 || !ids.add(value)) {
+          throw const FormatException('Invalid design id');
+        }
+        id = value;
+      }
       rows.add(
         SavedDesignsCompanion.insert(
+          id: id == null ? const Value.absent() : Value(id),
           title: title.trim(),
           snapshotJson: DesignRepository.encode(snapshot),
           contractVersion: snapshotJson['contract']! as int,
@@ -141,6 +166,9 @@ class BackupService {
       await _db.delete(_db.savedDesigns).go();
       await _db.batch((b) => b.insertAll(_db.savedDesigns, rows));
       if (catalogue != null) await CatalogueRepository(_db).save(catalogue);
+      if (production != null) {
+        await ProductionRepository(_db).restoreState(production);
+      }
     });
     return rows.length;
   }
@@ -154,7 +182,9 @@ class BackupService {
     }
     if (doc is! Map<String, Object?> ||
         doc['format'] != backupFormat ||
-        (doc['version'] != 1 && doc['version'] != backupFormatVersion)) {
+        (doc['version'] != 1 &&
+            doc['version'] != 2 &&
+            doc['version'] != backupFormatVersion)) {
       throw const FormatException(
         'Not a PVC DIAMOND backup (or newer version).',
       );

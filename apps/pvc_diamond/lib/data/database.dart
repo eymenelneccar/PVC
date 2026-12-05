@@ -31,7 +31,7 @@ class AppDatabase extends _$AppDatabase {
 
   /// Bump with a written migration step for every schema change.
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -40,18 +40,32 @@ class AppDatabase extends _$AppDatabase {
       await customStatement(
         'CREATE TABLE workshop_catalogue (id INTEGER PRIMARY KEY CHECK(id = 1), json TEXT NOT NULL)',
       );
+      await _createProductionTables();
     },
     onUpgrade: (m, from, to) async {
-      if (from == 1 && to == 2) {
+      if (from < 1 || to > 3 || from >= to) {
+        throw UnsupportedError('No migration from schema $from to $to.');
+      }
+      if (from < 2 && to >= 2) {
         await customStatement(
           'CREATE TABLE workshop_catalogue (id INTEGER PRIMARY KEY CHECK(id = 1), json TEXT NOT NULL)',
         );
-      } else {
-        throw UnsupportedError('No migration from schema $from to $to.');
       }
+      if (from < 3 && to >= 3) await _createProductionTables();
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
+  Future<void> _createProductionTables() async {
+    await customStatement(
+      'CREATE TABLE workshop_records (key TEXT PRIMARY KEY, json TEXT NOT NULL)',
+    );
+    await customStatement(
+      'CREATE TABLE stock_offcuts (id TEXT PRIMARY KEY, json TEXT NOT NULL, source TEXT NOT NULL, consumed_by INTEGER REFERENCES cut_jobs(id))',
+    );
+    await customStatement(
+      "CREATE TABLE cut_jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, signature TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, checked TEXT NOT NULL DEFAULT '[]', confirmed INTEGER NOT NULL DEFAULT 0 CHECK(confirmed IN (0,1)))",
+    );
+  }
 }

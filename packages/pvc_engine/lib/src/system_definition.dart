@@ -170,3 +170,28 @@ final class SystemDefinition {
     BoundaryKind.mullion => mullionDeductionAtMullion.mm,
   };
 }
+
+/// Arabic display name of each formula value key (see
+/// [SystemDefinition.formulaProvenance]); unknown keys are returned as-is.
+String formulaLabelAr(String key) => switch (key) {
+  'frameCornerAngle' => 'زاوية الحلق',
+  'sashCornerAngle' => 'زاوية الضلفة',
+  'mullionEndAngle' => 'زاوية نهاية القاطع',
+  'sashDeductionAtFrame' => 'خصم الضلفة عند الحلق',
+  'sashDeductionAtMullion' => 'خصم الضلفة عند القاطع',
+  'mullionDeductionAtFrame' => 'خصم القاطع عند الحلق',
+  'mullionDeductionAtMullion' => 'خصم القاطع عند القاطع',
+  'sashGlassDeductionPerSide' => 'خصم زجاج الضلفة',
+  'fixedGlassDeductionAtFrame' => 'خصم الزجاج الثابت عند الحلق',
+  'fixedGlassDeductionAtMullion' => 'خصم الزجاج الثابت عند القاطع',
+  'weldAllowancePerWeldedEnd' => 'سماحية اللحام',
+  _ => key,
+};
+
+/// Arabic name of an evidence level.
+String evidenceLabelAr(EvidenceLevel e) => switch (e) {
+  EvidenceLevel.assumption => 'افتراض',
+  EvidenceLevel.referenceDocument => 'مرجع غير متحقق',
+  EvidenceLevel.catalogueVerified => 'موثّق بالكتالوج',
+  EvidenceLevel.workshopVerified => 'متحقق بالورشة',
+};

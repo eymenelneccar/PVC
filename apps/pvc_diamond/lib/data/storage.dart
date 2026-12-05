@@ -1,3 +1,4 @@
+import 'production_repository.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -13,6 +14,7 @@ class AppStorage {
   AppStorage(this.repository, this.backups);
   final DesignRepository repository;
   final BackupService backups;
+  ProductionRepository get production => ProductionRepository(repository.db);
 
   String get backupFolder => backups.directory.path;
 
@@ -26,6 +28,7 @@ Future<AppStorage?> openDeviceStorage() async {
   final docs = await getApplicationDocumentsDirectory();
   final db = AppDatabase.device();
   final repo = DesignRepository(db);
+  await ProductionRepository(db).importLegacySettings();
   final dir = Directory(p.join(docs.path, 'PVC DIAMOND', 'backups'));
   return AppStorage(repo, BackupService(repo, dir));
 }

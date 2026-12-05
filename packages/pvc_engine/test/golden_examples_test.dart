@@ -234,6 +234,16 @@ void main() {
       final key = c.systems.single.key;
       final reasons = c.approvalBlockers(key);
       expect(reasons.where((r) => r.contains('غير موثّقة')).length, 9);
+      // Reasons are shown to workshop users: Arabic names, no code keys.
+      expect(reasons.any((r) => r.contains('«زاوية الحلق»')), isTrue);
+      expect(reasons.any((r) => r.contains('مرجع غير متحقق')), isTrue);
+      expect(
+        reasons.any(
+          (r) =>
+              r.contains('frameCornerAngle') || r.contains('referenceDocument'),
+        ),
+        isFalse,
+      );
       expect(
         () => c.approveVersion(key, approvedBy: 'x'),
         throwsA(isA<ApprovalRefused>()),
