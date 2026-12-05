@@ -85,6 +85,7 @@ final class SystemDefinition {
     required this.mullionDeductionAtMullion,
     required this.sashGlassDeductionPerSide,
     required this.fixedGlassDeductionAtFrame,
+    this.fixedGlassDeductionAtMullion,
     required this.weldAllowancePerWeldedEnd,
   }) : supportedOpenings = Set.unmodifiable(supportedOpenings) {
     if (supportedOpenings.isEmpty) {
@@ -134,6 +135,10 @@ final class SystemDefinition {
   /// `null` means the formula is unknown and fixed glazing is unsupported.
   final SourcedMm? fixedGlassDeductionAtFrame;
 
+  /// Fixed glass edge at a mullion/transom centre line, per side.
+  /// `null` means fixed cells touching a mullion cannot be calculated.
+  final SourcedMm? fixedGlassDeductionAtMullion;
+
   /// Added to the finished length for each mitred (welded) end of a piece.
   /// Square-cut (90 degree) ends are not welded and receive no allowance.
   final SourcedMm weldAllowancePerWeldedEnd;
@@ -150,6 +155,8 @@ final class SystemDefinition {
     'sashGlassDeductionPerSide': sashGlassDeductionPerSide.provenance,
     if (fixedGlassDeductionAtFrame case final d?)
       'fixedGlassDeductionAtFrame': d.provenance,
+    if (fixedGlassDeductionAtMullion case final d?)
+      'fixedGlassDeductionAtMullion': d.provenance,
     'weldAllowancePerWeldedEnd': weldAllowancePerWeldedEnd.provenance,
   };
 

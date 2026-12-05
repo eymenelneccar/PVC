@@ -163,3 +163,87 @@ re-ran checks at the owner's request.
   (python http.server over build/web) shows the default 1200x1500 hinged
   result: sash 1132/1432 mm, glass 1002 x 1302 mm, Arabic RTL, narrow width.
 - Not re-run: Windows build, Android/iOS devices. Nothing committed.
+
+## CLAUDE-002 completion note (Claude, 2026-12-05)
+
+Task: docs/tasks/CLAUDE-002.md (multi-cell windows). Status: implemented and
+tested, UNCOMMITTED. Codex review: NOT done. App not changed.
+
+### Files
+- Added `packages/pvc_engine/lib/src/grid.dart`: `GridWindowDesign`
+  (columns -> rows), `GridColumn`, `GridRow`, `GridWindowDesign.single`,
+  `calculateGridWindow`, `GridWindowCalculation`, `GridCellResult`.
+- Changed `system_definition.dart`: optional `fixedGlassDeductionAtMullion`
+  (nullable, defaults to null). Additive; existing constructors still compile.
+- Changed `lib/pvc_engine.dart`: exports grid.dart.
+- Added `packages/pvc_engine/test/grid_test.dart` (17 tests).
+- Added `docs/tasks/CLAUDE-002.md`.
+- No change to `models.dart`, `RejectionReason` values or the rectangular API.
+
+### Semantics
+- Column widths / row heights are measured to frame outer edge or mullion
+  centre line and must sum EXACTLY to the outer size (no rounding/scaling).
+- Vertical mullions run full height between frames (H - 2 x at-frame deduction).
+- Transoms run inside one column between its side boundaries (frame or mullion).
+- Sash per cell = span - sash deduction for each side's boundary kind.
+- Fixed glass per cell = span - fixed deduction at frame or at mullion per side;
+  a missing formula rejects that cell with `unsupportedOpening`.
+- Mullion/transom ends must be 90 degrees (butt, no weld allowance); frame and
+  sash corners must be 45 degrees; otherwise `unsupportedGeometry`.
+- Pieces and glass are grouped and sorted (role, axis, longest first).
+  `cells` gives per-cell span, sash and glass sizes for drawing.
+- A 1 x 1 grid matches `calculateRectangularWindow` (tested for all openings).
+
+### Golden checks (Atlantik 750 experimental, PDF p.12)
+703 sash frame-to-mullion, 1422 mullion between frames, 693 transom
+frame-to-mullion, 1064 transom between mullions, 1074 x 403 sash and
+944 x 273 glass between mullions. Fixed cells for Atlantik stay rejected.
+
+### Assumptions / not done
+- Mullion connector cut allowances, steel, beads, gaskets, hardware: not
+  sourced, not calculated.
+- Deeper nesting (rows split again into columns), sliding, doors, shapes: no.
+- The app does not use the grid yet; integrating it is UI work (Codex).
+
+### Checks
+- `dart format` app + engine: 0 changed.
+- Engine: `dart analyze` clean; `dart test` 49 passed.
+- App: `flutter analyze` clean; `flutter test` 4 passed.
+
+## UI redesign + grid integration (Claude, 2026-12-05, at the owner's request)
+
+The owner asked Claude to continue Codex's UI work while Codex is out of usage.
+Codex should review this before building further on the designer.
+
+### What changed (apps/pvc_diamond)
+- Font: Tajawal (Regular/Medium/Bold) bundled offline in `assets/fonts/tajawal/`
+  with its OFL licence; downloaded by Claude from google/fonts on the owner's OK.
+- `lib/app/theme.dart` (new): palette, Tajawal typography, flat bordered cards,
+  inputs, buttons, segmented buttons. `main.dart` uses `buildAppTheme()`.
+- `designer/design_state.dart` (new): editable columns/rows, presets, and
+  `resolveLayout` (last column / last row take the remainder, so splits always
+  sum to the outer size; errors returned as Arabic text, never thrown).
+- `designer/window_painter.dart` (new): elevation drawing with frame, mullions,
+  sashes, glass, opening symbols, dimension lines, per-cell sizes, selection;
+  `WindowGeometry.hit` for tap-to-select. Profile widths are visual only.
+- `designer/designer_page.dart` (rewritten): live recalculation (no update
+  button), presets (single, two, three sashes, tilt over sash, fixed), column
+  editor, selected-cell editor (opening, height, split, delete). Desktop >= 1040
+  px: side panel + content; narrower: single column.
+- `designer/calculation_panel.dart` (rewritten): uses `calculateGridWindow`;
+  summary tiles, cut table (list form under 640 px), glass list, collapsible
+  assumptions/not-calculated card, Arabic rejection notices.
+- `test/widget_test.dart` (rewritten): 7 tests (RTL, default values, live
+  update, two-sash 1422/703, tap-to-select + transom 693, fixed refused,
+  invalid/too small, phone 390x844 without overflow).
+
+### Bugs found by the new tests and fixed
+- App bar overflowed on phones (system chip squeezed the title).
+- Painter crashed on very small cells (invalid clamp range).
+
+### Checks
+- `dart format`: clean. `flutter analyze`: no issues. `flutter test`: 7 passed.
+- Engine unchanged in this step (49 tests pass).
+- `flutter build web --release` OK; viewed at http://127.0.0.1:5187 at desktop
+  and pane widths: Tajawal renders, RTL correct, tables readable.
+- Not done: Windows build/run, Android/iOS devices, persistence. Nothing committed.
