@@ -247,3 +247,49 @@ Codex should review this before building further on the designer.
 - `flutter build web --release` OK; viewed at http://127.0.0.1:5187 at desktop
   and pane widths: Tajawal renders, RTL correct, tables readable.
 - Not done: Windows build/run, Android/iOS devices, persistence. Nothing committed.
+
+## Drawing interactions (Claude, 2026-12-05) — PDF items 29, 34, 35
+
+Adapted from the reference PDF's PDWin Ekstra feature list (section 5.4), in
+PVC DIAMOND's own visual style (no copied screens, icons or branding).
+
+### Behaviour
+- Item 29: drag a mullion (vertical) or transom (horizontal) on the drawing.
+  Snaps to 10 mm, magnet to the equal split within 20 mm, minimum span 200 mm,
+  live dimension update; dragged bar highlights. Drag recognisers only join
+  the gesture arena when the pointer goes down on a bar, so scrolling still
+  works elsewhere; `DragStartBehavior.down` so thin bars are not missed.
+- Item 34: tap any dimension pill (overall width/height, column widths, row
+  heights of the selected column) to type a value; teal pill = entered,
+  white pill = computed; lock switch keeps a span fixed during distribution
+  and dragging. Editing the automatic last span takes the difference from the
+  nearest unlocked neighbour. Lock buttons also next to the editor fields.
+- Item 35: the selected-cell panel shows the engine's finished sash size and
+  glass size (not drawing sizes).
+
+### Files
+- `designer/design_state.dart`: `EditableSpan` (entered/locked), `spanValue`,
+  `distributeEqual`, `setSpan`, `moveBoundary`, `minSpanMm`, `snapStepMm`.
+- `designer/window_painter.dart`: `WindowGeometry` boundaries, labels and hit
+  tests; dimension pills with padlock; drag highlight.
+- `designer/designer_page.dart`: gesture wiring, `_DimensionDialog`, lock
+  buttons, cell info, legend.
+- `test/widget_test.dart`: 12 tests (5 new).
+
+### Bugs found by tests and fixed
+- Dialog TextEditingController was disposed while the dialog was closing.
+- Drag start used the post-slop position and could miss the mullion.
+
+### Checks
+- `dart format` clean; engine 49 tests pass; `flutter analyze` clean;
+  `flutter test` 12 passed; `flutter build web --release` OK.
+- Browser: new pills, legend and cell sizes visible. A manual drag in the
+  browser was not completed (the owner was using the pane at the same time).
+- Not done: touch test on a real phone, Windows run. Nothing committed.
+
+## Roadmap (Claude, 2026-12-05)
+- Added `docs/roadmap-world-class.md` (Arabic): measurable world-class targets,
+  reference comparison per area, phases A–H with task IDs, owners and exit
+  gates mapped to the PDF's feature numbers (#1–#112), owner data needs, and
+  the next ten tasks. PLAN.md links to it. Codex: please review phases A/B/C
+  ownership before starting A1.

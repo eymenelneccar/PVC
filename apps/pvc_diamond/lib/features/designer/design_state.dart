@@ -18,21 +18,42 @@ String openingShortLabel(OpeningMode mode) => switch (mode) {
   OpeningMode.tilt => 'قلّاب',
 };
 
-/// A cell being edited. The LAST row of each column has no editable height:
-/// it takes whatever remains, so splits always sum to the outer size.
-class EditableRow {
+/// Smallest span the editor lets a drag or distribution produce.
+const minSpanMm = 200;
+
+/// Drag positions snap to this step.
+const snapStepMm = 10;
+
+/// One editable span (a column width or a row height).
+///
+/// [entered] = typed/dragged by the user (shown in the "entered" colour);
+/// otherwise the value was computed (preset, distribution, remainder).
+/// [locked] spans are never changed by distribution or dragging.
+/// The LAST span of a list is always the automatic remainder.
+abstract class EditableSpan {
+  TextEditingController get size;
+  bool entered = false;
+  bool locked = false;
+}
+
+/// A cell being edited. The LAST row of each column takes the remainder.
+class EditableRow extends EditableSpan {
   EditableRow(int heightMm, this.opening)
     : height = TextEditingController(text: '$heightMm');
   final TextEditingController height;
   OpeningMode opening;
+  @override
+  TextEditingController get size => height;
 }
 
 /// A column being edited. The LAST column's width is the remainder.
-class EditableColumn {
+class EditableColumn extends EditableSpan {
   EditableColumn(int widthMm, this.rows)
     : width = TextEditingController(text: '$widthMm');
   final TextEditingController width;
   final List<EditableRow> rows;
+  @override
+  TextEditingController get size => width;
 
   void dispose() {
     width.dispose();
@@ -40,6 +61,97 @@ class EditableColumn {
       r.height.dispose();
     }
   }
+}
+
+/// Current value of span [i]; the last span is `total - others`.
+int? spanValue(List<EditableSpan> spans, int i, int total) {
+  if (i < spans.length - 1) {
+    return parsePositive(spans[i].size.text, maxDimensionMm);
+  }
+  var sum = 0;
+  for (final s in spans.take(spans.length - 1)) {
+    final v = parsePositive(s.size.text, maxDimensionMm);
+    if (v == null) return null;
+    sum += v;
+  }
+  return total - sum;
+}
+
+/// Equal split of what is left after locked spans. Locked spans keep their
+/// value; the others become computed (not entered).
+void distributeEqual(List<EditableSpan> spans, int total) {
+  final last = spans.length - 1;
+  var lockedSum = 0;
+  var free = 0;
+  for (final (i, s) in spans.indexed) {
+    if (i != last && s.locked) {
+      lockedSum += parsePositive(s.size.text, maxDimensionMm) ?? 0;
+    } else {
+      free++;
+    }
+  }
+  final each = (total - lockedSum) ~/ free;
+  for (final (i, s) in spans.indexed) {
+    if (i == last || s.locked) continue;
+    s.size.text = '$each';
+    s.entered = false;
+  }
+  spans[last].entered = false;
+}
+
+/// Sets span [i] to [value]. For the last (automatic) span the difference is
+/// taken from the nearest unlocked span before it. Returns an Arabic error
+/// instead of producing a span below [minSpanMm].
+String? setSpan(List<EditableSpan> spans, int i, int value, int total) {
+  if (value < minSpanMm) return 'أقل مقاس مسموح $minSpanMm مم.';
+  final last = spans.length - 1;
+  if (i < last) {
+    final rest = spanValue(spans, last, total);
+    final current = spanValue(spans, i, total);
+    if (rest != null &&
+        current != null &&
+        rest - (value - current) < minSpanMm) {
+      return 'لا يبقى للجزء الأخير مقاس كافٍ (أقل من $minSpanMm مم).';
+    }
+    spans[i].size.text = '$value';
+    spans[i].entered = true;
+    return null;
+  }
+  final current = spanValue(spans, last, total);
+  if (current == null) return 'أكمل المقاسات الأخرى أولاً.';
+  for (var j = last - 1; j >= 0; j--) {
+    if (spans[j].locked) continue;
+    final other = spanValue(spans, j, total)!;
+    final next = other + (current - value);
+    if (next < minSpanMm) return 'لا يبقى للجزء المجاور مقاس كافٍ.';
+    spans[j].size.text = '$next';
+    spans[j].entered = false;
+    spans[last].entered = true;
+    return null;
+  }
+  return 'كل الأجزاء الأخرى مقفلة.';
+}
+
+/// Moves the boundary after span [i] so span [i] becomes [a] and span i+1
+/// becomes `pairTotal - a`. Snaps to [snapStepMm] and to the equal split
+/// ("magnet") within 20 mm; clamps so neither side is below [minSpanMm].
+/// Returns false if either side is locked.
+bool moveBoundary(List<EditableSpan> spans, int i, int a, int pairTotal) {
+  final b = i + 1;
+  final last = spans.length - 1;
+  if (spans[i].locked || (b != last && spans[b].locked)) return false;
+  if (pairTotal < 2 * minSpanMm) return false;
+  var next = (a / snapStepMm).round() * snapStepMm;
+  final half = pairTotal ~/ 2;
+  if ((a - half).abs() <= 20) next = half;
+  next = next.clamp(minSpanMm, pairTotal - minSpanMm);
+  spans[i].size.text = '$next';
+  spans[i].entered = true;
+  if (b != last) {
+    spans[b].size.text = '${pairTotal - next}';
+    spans[b].entered = true;
+  }
+  return true;
 }
 
 /// A named starting layout. Fractions are of the outer size.

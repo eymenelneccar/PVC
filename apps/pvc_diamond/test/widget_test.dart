@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pvc_diamond/features/designer/design_state.dart';
+import 'package:pvc_diamond/features/designer/window_painter.dart';
 import 'package:pvc_diamond/main.dart';
+import 'package:pvc_engine/pvc_engine.dart';
 
 Future<void> _pumpApp(WidgetTester tester, Size size) async {
   tester.view.physicalSize = size;
@@ -46,7 +49,7 @@ void main() {
     // 1200 x 1500: sash 1132 x 1432, glass 1002 x 1302 (experimental).
     expect(_key('cut-sash-horizontal-1132'), findsOneWidget);
     expect(_key('cut-sash-vertical-1432'), findsOneWidget);
-    expect(find.text('1002 × 1302'), findsOneWidget);
+    expect(find.text('1002 × 1302'), findsWidgets);
     expect(find.text('تجريبي · غير معتمد للتصنيع'), findsOneWidget);
   });
 
@@ -55,7 +58,7 @@ void main() {
     await _type(tester, 'width', '600');
     await _type(tester, 'height', '600');
     await _type(tester, 'quantity', '3');
-    expect(find.text('402 × 402'), findsOneWidget);
+    expect(find.text('402 × 402'), findsWidgets);
     expect(_key('cut-sash-horizontal-532'), findsOneWidget);
     expect(find.text('× 3'), findsNothing); // desktop shows the table form
   });
@@ -69,7 +72,7 @@ void main() {
     await _tapText(tester, 'ضلفتان');
     expect(_key('cut-mullion-vertical-1422'), findsOneWidget);
     expect(_key('cut-sash-horizontal-703'), findsOneWidget);
-    expect(find.text('573 × 1302'), findsOneWidget);
+    expect(find.text('573 × 1302'), findsWidgets);
     expect(_key('col-width-1'), findsOneWidget);
     expect(
       tester.widget<Text>(_key('col-width-1')).data,
@@ -118,7 +121,7 @@ void main() {
     await _type(tester, 'width', '190');
     expect(_key('calculation-error'), findsOneWidget);
     await _tapText(tester, 'إعادة الضبط');
-    expect(find.text('1002 × 1302'), findsOneWidget);
+    expect(find.text('1002 × 1302'), findsWidgets);
   });
 
   testWidgets('phone layout has no overflow and uses the list form', (
@@ -133,5 +136,107 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.textContaining('× '), findsWidgets);
+  });
+
+  group('drawing interactions (PDWin-inspired, our design)', () {
+    Future<void> twoSashes(WidgetTester tester) async {
+      await _pumpApp(tester, _desktop);
+      await _type(tester, 'height', '1500');
+      await _type(tester, 'width', '1500');
+      await _tapText(tester, 'ضلفتان');
+    }
+
+    String colWidth(WidgetTester tester) => tester
+        .widget<EditableText>(
+          find.descendant(
+            of: find.byWidgetPredicate(
+              (w) =>
+                  w.key is ValueKey<String> &&
+                  (w.key! as ValueKey<String>).value.startsWith('col-width-0-'),
+            ),
+            matching: find.byType(EditableText),
+          ),
+        )
+        .controller
+        .text;
+
+    test('boundary moves snap to 10 mm, the magnet and minimum span', () {
+      final spans = [
+        EditableColumn(750, [EditableRow(1500, OpeningMode.hingedLeft)]),
+        EditableColumn(750, [EditableRow(1500, OpeningMode.hingedRight)]),
+      ];
+      expect(moveBoundary(spans, 0, 1034, 1500), isTrue);
+      expect(spans[0].width.text, '1030');
+      expect(spans[0].entered, isTrue);
+      moveBoundary(spans, 0, 762, 1500);
+      expect(spans[0].width.text, '750', reason: 'magnet to equal split');
+      moveBoundary(spans, 0, 50, 1500);
+      expect(spans[0].width.text, '$minSpanMm');
+      spans[0].locked = true;
+      expect(moveBoundary(spans, 0, 900, 1500), isFalse);
+    });
+
+    testWidgets('dragging the mullion resizes columns and recalculates', (
+      tester,
+    ) async {
+      await twoSashes(tester);
+      final drawing = tester.getRect(_key('window-drawing'));
+      await tester.dragFrom(drawing.center, const Offset(60, 0));
+      await tester.pumpAndSettle();
+      final w = int.parse(colWidth(tester));
+      expect(w, greaterThan(750));
+      expect(w % 10, 0);
+      // Sash of column 1 between frame and mullion: w - 34 - 13.
+      expect(_key('cut-sash-horizontal-${w - 47}'), findsOneWidget);
+    });
+
+    testWidgets('locked column blocks the drag with a message', (tester) async {
+      await twoSashes(tester);
+      await tester.tap(_key('col-lock-0'));
+      await tester.pumpAndSettle();
+      final drawing = tester.getRect(_key('window-drawing'));
+      await tester.dragFrom(drawing.center, const Offset(60, 0));
+      await tester.pumpAndSettle();
+      expect(colWidth(tester), '750');
+      expect(find.textContaining('مقفل'), findsWidgets);
+    });
+
+    testWidgets('tapping a dimension edits it and can lock it', (tester) async {
+      await twoSashes(tester);
+      final rect = tester.getRect(_key('window-drawing'));
+      final columns = [
+        EditableColumn(750, [EditableRow(1500, OpeningMode.hingedLeft)]),
+        EditableColumn(750, [EditableRow(1500, OpeningMode.hingedRight)]),
+      ];
+      final layout = resolveLayout(
+        width: '1500',
+        height: '1500',
+        quantity: '1',
+        columns: columns,
+      );
+      final label = WindowGeometry(layout, rect.size)
+          .labels((_, _, _) => false)
+          .firstWhere((l) => l.kind == DimKind.column && l.index == 0);
+      await tester.tapAt(rect.topLeft + label.rect.center);
+      await tester.pumpAndSettle();
+      expect(find.text('عرض العمود 1'), findsOneWidget);
+      await tester.enterText(_key('dimension-input'), '900');
+      await tester.tap(_key('dimension-lock'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('حفظ'));
+      await tester.pumpAndSettle();
+      expect(colWidth(tester), '900');
+      expect(tester.widget<Text>(_key('col-width-1')).data, '600');
+      final lock = tester.widget<IconButton>(_key('col-lock-0'));
+      expect(lock.isSelected, isTrue);
+    });
+
+    testWidgets('selected cell shows engine sash and glass sizes', (
+      tester,
+    ) async {
+      await _pumpApp(tester, _desktop);
+      expect(tester.widget<Text>(_key('cell-sash')).data, '1132 × 1432');
+      expect(tester.widget<Text>(_key('cell-glass')).data, '1002 × 1302');
+    });
   });
 }

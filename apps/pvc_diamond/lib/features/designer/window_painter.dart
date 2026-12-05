@@ -6,16 +6,47 @@ import 'package:pvc_engine/pvc_engine.dart';
 import '../../app/theme.dart';
 import 'design_state.dart';
 
-/// Illustrative front elevation. Proportions follow the measured spans; the
-/// profile widths are visual only and are NOT manufacturing dimensions.
+enum DimKind { width, height, column, row }
+
+/// A clickable dimension on the drawing.
+class DimLabel {
+  const DimLabel(this.kind, this.column, this.index, this.value, this.rect);
+  final DimKind kind;
+
+  /// Column of a row dimension; otherwise -1.
+  final int column;
+
+  /// Column index for [DimKind.column], row index for [DimKind.row].
+  final int index;
+  final int value;
+  final Rect rect;
+}
+
+/// A draggable mullion (vertical, between columns [index] and index+1) or
+/// transom (horizontal, in [column], between rows [index] and index+1).
+class Boundary {
+  const Boundary(this.vertical, this.column, this.index, this.line);
+  final bool vertical;
+  final int column;
+  final int index;
+  final Rect line;
+}
+
+/// How each span should look.
+typedef SpanFlags = ({bool entered, bool locked});
+
+/// Illustrative front elevation geometry. Proportions follow the measured
+/// spans; profile widths are visual only, NOT manufacturing dimensions.
 class WindowGeometry {
-  WindowGeometry(this.layout, Size size) {
-    const pad = 46.0;
+  WindowGeometry(this.layout, Size size, {this.selectedColumn = 0}) {
+    const padX = 64.0;
+    const padY = 50.0;
     final w = layout.widthMm.toDouble();
     final h = layout.heightMm.toDouble();
-    scale = math
-        .min((size.width - pad * 2) / w, (size.height - pad * 2) / h)
-        .clamp(0.0001, double.infinity);
+    scale = math.max(
+      0.0001,
+      math.min((size.width - padX * 2) / w, (size.height - padY * 2) / h),
+    );
     outer = Rect.fromCenter(
       center: size.center(Offset.zero),
       width: w * scale,
@@ -26,33 +57,37 @@ class WindowGeometry {
   }
 
   final ResolvedLayout layout;
+  final int selectedColumn;
   late final double scale;
   late final Rect outer;
   late final double frame;
   late final double mullion;
 
-  /// Cell interior (glass/sash area) inside frame and mullions.
-  Rect cell(int c, int r) {
+  int get _cols => layout.columnWidths.length;
+
+  double colX(int c) {
     var x = 0;
     for (var i = 0; i < c; i++) {
       x += layout.columnWidths[i];
     }
+    return outer.left + x * scale;
+  }
+
+  double rowY(int c, int r) {
     var y = 0;
     for (var i = 0; i < r; i++) {
       y += layout.rowHeights[c][i];
     }
-    final cols = layout.columnWidths.length;
+    return outer.top + y * scale;
+  }
+
+  /// Cell interior (glass/sash area) inside frame and mullions.
+  Rect cell(int c, int r) {
     final rows = layout.rowHeights[c].length;
-    final left = outer.left + x * scale + (c == 0 ? frame : mullion / 2);
-    final right =
-        outer.left +
-        (x + layout.columnWidths[c]) * scale -
-        (c == cols - 1 ? frame : mullion / 2);
-    final top = outer.top + y * scale + (r == 0 ? frame : mullion / 2);
-    final bottom =
-        outer.top +
-        (y + layout.rowHeights[c][r]) * scale -
-        (r == rows - 1 ? frame : mullion / 2);
+    final left = colX(c) + (c == 0 ? frame : mullion / 2);
+    final right = colX(c + 1) - (c == _cols - 1 ? frame : mullion / 2);
+    final top = rowY(c, r) + (r == 0 ? frame : mullion / 2);
+    final bottom = rowY(c, r + 1) - (r == rows - 1 ? frame : mullion / 2);
     return Rect.fromLTRB(
       left,
       top,
@@ -61,27 +96,149 @@ class WindowGeometry {
     );
   }
 
-  (int, int)? hit(Offset p) {
-    for (var c = 0; c < layout.columnWidths.length; c++) {
+  List<Boundary> get boundaries => [
+    for (var c = 0; c < _cols - 1; c++)
+      Boundary(
+        true,
+        -1,
+        c,
+        Rect.fromLTRB(
+          colX(c + 1) - mullion / 2,
+          outer.top + frame,
+          colX(c + 1) + mullion / 2,
+          outer.bottom - frame,
+        ),
+      ),
+    for (var c = 0; c < _cols; c++)
+      for (var r = 0; r < layout.rowHeights[c].length - 1; r++)
+        Boundary(
+          false,
+          c,
+          r,
+          Rect.fromLTRB(
+            colX(c) + (c == 0 ? frame : mullion / 2),
+            rowY(c, r + 1) - mullion / 2,
+            colX(c + 1) - (c == _cols - 1 ? frame : mullion / 2),
+            rowY(c, r + 1) + mullion / 2,
+          ),
+        ),
+  ];
+
+  static Rect _labelRect(Offset center, int value, bool locked) =>
+      Rect.fromCenter(
+        center: center,
+        width: 14 + '$value'.length * 7.6 + (locked ? 14 : 0),
+        height: 20,
+      );
+
+  int get _rowColumn => selectedColumn.clamp(0, _cols - 1);
+
+  /// Dimension labels. [lockedOf] tells whether a span is locked.
+  List<DimLabel> labels(bool Function(DimKind, int, int) lockedOf) {
+    final o = outer;
+    final out = <DimLabel>[
+      DimLabel(
+        DimKind.width,
+        -1,
+        0,
+        layout.widthMm,
+        _labelRect(Offset(o.center.dx, o.top - 24), layout.widthMm, false),
+      ),
+      DimLabel(
+        DimKind.height,
+        -1,
+        0,
+        layout.heightMm,
+        _labelRect(Offset(o.right + 32, o.center.dy), layout.heightMm, false),
+      ),
+    ];
+    if (_cols > 1) {
+      for (final (i, w) in layout.columnWidths.indexed) {
+        final x = (colX(i) + colX(i + 1)) / 2;
+        out.add(
+          DimLabel(
+            DimKind.column,
+            -1,
+            i,
+            w,
+            _labelRect(
+              Offset(x, o.bottom + 24),
+              w,
+              lockedOf(DimKind.column, -1, i),
+            ),
+          ),
+        );
+      }
+    }
+    final c = _rowColumn;
+    final rows = layout.rowHeights[c];
+    if (rows.length > 1) {
+      for (final (r, h) in rows.indexed) {
+        final y = (rowY(c, r) + rowY(c, r + 1)) / 2;
+        out.add(
+          DimLabel(
+            DimKind.row,
+            c,
+            r,
+            h,
+            _labelRect(Offset(o.left - 32, y), h, lockedOf(DimKind.row, c, r)),
+          ),
+        );
+      }
+    }
+    return out;
+  }
+
+  (int, int)? hitCell(Offset p) {
+    for (var c = 0; c < _cols; c++) {
       for (var r = 0; r < layout.rowHeights[c].length; r++) {
         if (cell(c, r).inflate(mullion / 2).contains(p)) return (c, r);
       }
     }
     return null;
   }
+
+  /// Mullion under [p], with a finger-friendly 10 px half-width at least.
+  Boundary? hitBoundary(Offset p) {
+    final grow = math.max(0.0, 10 - mullion / 2);
+    for (final b in boundaries) {
+      final l = b.line;
+      final area = b.vertical
+          ? Rect.fromLTRB(l.left - grow, l.top, l.right + grow, l.bottom)
+          : Rect.fromLTRB(l.left, l.top - grow, l.right, l.bottom + grow);
+      if (area.contains(p)) return b;
+    }
+    return null;
+  }
+
+  DimLabel? hitLabel(Offset p, bool Function(DimKind, int, int) lockedOf) {
+    for (final l in labels(lockedOf)) {
+      if (l.rect.inflate(6).contains(p)) return l;
+    }
+    return null;
+  }
 }
 
 class WindowPainter extends CustomPainter {
-  WindowPainter(this.layout, {this.selected});
+  WindowPainter(this.layout, {this.selected, this.flagsOf, this.active});
 
   final ResolvedLayout layout;
   final (int, int)? selected;
+
+  /// Visual state of a span; `null` paints everything as computed.
+  final SpanFlags Function(DimKind kind, int column, int index)? flagsOf;
+
+  /// Boundary being dragged: (vertical, column, index).
+  final (bool, int, int)? active;
+
+  bool _locked(DimKind k, int c, int i) =>
+      flagsOf?.call(k, c, i).locked ?? false;
 
   @override
   void paint(Canvas canvas, Size size) {
     _paper(canvas, size);
     if (!layout.isValid || layout.columnWidths.isEmpty) return;
-    final g = WindowGeometry(layout, size);
+    final g = WindowGeometry(layout, size, selectedColumn: selected?.$1 ?? 0);
     final outer = g.outer;
 
     canvas.drawRRect(
@@ -93,18 +250,34 @@ class WindowPainter extends CustomPainter {
         ..color = const Color(0x1a0a3f46)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
     );
-    final profileFill = Paint()..color = Palette.profile;
-    final profileLine = Paint()
+    final line = Paint()
       ..color = const Color(0xff36555b)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.4;
-    canvas.drawRect(outer, profileFill);
-    canvas.drawRect(outer, profileLine);
-    canvas.drawRect(outer.deflate(g.frame), profileLine);
+    canvas.drawRect(outer, Paint()..color = Palette.profile);
+    canvas.drawRect(outer, line);
+    canvas.drawRect(outer.deflate(g.frame), line);
 
     for (var c = 0; c < layout.columnWidths.length; c++) {
       for (var r = 0; r < layout.rowHeights[c].length; r++) {
         _cell(canvas, g, c, r);
+      }
+    }
+    for (final b in g.boundaries) {
+      final isActive = active == (b.vertical, b.column, b.index);
+      canvas.drawRect(
+        b.line,
+        Paint()..color = isActive ? Palette.selection : Palette.profile,
+      );
+      canvas.drawRect(b.line, line);
+      final c = b.line.center;
+      final grip = Paint()
+        ..color = isActive ? Colors.white : const Color(0xff8fa3a6)
+        ..strokeWidth = 1.2;
+      for (final d in [-4.0, 0.0, 4.0]) {
+        b.vertical
+            ? canvas.drawLine(c + Offset(-2, d), c + Offset(2, d), grip)
+            : canvas.drawLine(c + Offset(d, -2), c + Offset(d, 2), grip);
       }
     }
     _dimensions(canvas, g);
@@ -147,15 +320,13 @@ class WindowPainter extends CustomPainter {
         ).createShader(glassRect),
     );
     canvas.drawRect(glassRect, line);
-    // Glass sheen.
-    final sheen = Paint()
-      ..color = Colors.white.withValues(alpha: 0.55)
-      ..strokeWidth = 1.2;
     final s = glassRect.shortestSide * 0.18;
     canvas.drawLine(
       glassRect.topLeft + Offset(s * 0.6, s * 1.4),
       glassRect.topLeft + Offset(s * 1.4, s * 0.6),
-      sheen,
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.55)
+        ..strokeWidth = 1.2,
     );
 
     final symbol = Paint()
@@ -185,18 +356,6 @@ class WindowPainter extends CustomPainter {
     }
     canvas.drawPath(path, symbol);
 
-    final label = '${layout.columnWidths[c]} × ${layout.rowHeights[c][r]}';
-    if (rect.width > 64 && rect.height > 36) {
-      _text(
-        canvas,
-        label,
-        rect.center,
-        color: Palette.primaryDark,
-        size: 11,
-        background: Colors.white.withValues(alpha: 0.8),
-      );
-    }
-
     if (selected == (c, r)) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(rect.inflate(2), const Radius.circular(3)),
@@ -210,81 +369,124 @@ class WindowPainter extends CustomPainter {
 
   void _dimensions(Canvas canvas, WindowGeometry g) {
     final o = g.outer;
-    final paint = Paint()
-      ..color = const Color(0xff5c6b6d)
+    final stroke = Paint()
+      ..color = const Color(0xff8a9799)
       ..strokeWidth = 1;
-    void hLine(double y, double x1, double x2, String text) {
-      canvas.drawLine(Offset(x1, y), Offset(x2, y), paint);
-      for (final x in [x1, x2]) {
-        canvas.drawLine(Offset(x - 4, y + 4), Offset(x + 4, y - 4), paint);
-        canvas.drawLine(Offset(x, y - 6), Offset(x, y + 6), paint);
+    void tick(Offset p) => canvas.drawLine(
+      p + const Offset(-4, 4),
+      p + const Offset(4, -4),
+      stroke,
+    );
+    void hLine(double y, double x1, double x2) {
+      canvas.drawLine(Offset(x1, y), Offset(x2, y), stroke);
+      tick(Offset(x1, y));
+      tick(Offset(x2, y));
+    }
+
+    void vLine(double x, double y1, double y2) {
+      canvas.drawLine(Offset(x, y1), Offset(x, y2), stroke);
+      tick(Offset(x, y1));
+      tick(Offset(x, y2));
+    }
+
+    hLine(o.top - 24, o.left, o.right);
+    vLine(o.right + 32, o.top, o.bottom);
+    final cols = layout.columnWidths;
+    if (cols.length > 1) {
+      for (var i = 0; i < cols.length; i++) {
+        hLine(o.bottom + 24, g.colX(i), g.colX(i + 1));
       }
-      _text(
-        canvas,
-        text,
-        Offset((x1 + x2) / 2, y),
-        background: Palette.background,
+    }
+    final c = g.selectedColumn.clamp(0, cols.length - 1);
+    final rows = layout.rowHeights[c];
+    if (rows.length > 1) {
+      for (var r = 0; r < rows.length; r++) {
+        vLine(o.left - 32, g.rowY(c, r), g.rowY(c, r + 1));
+      }
+      // Marks which column the left-hand row dimensions belong to.
+      canvas.drawLine(
+        Offset(g.colX(c), o.top - 6),
+        Offset(g.colX(c + 1), o.top - 6),
+        Paint()
+          ..color = Palette.selection
+          ..strokeWidth = 3,
       );
     }
 
-    void vLine(double x, double y1, double y2, String text) {
-      canvas.drawLine(Offset(x, y1), Offset(x, y2), paint);
-      for (final y in [y1, y2]) {
-        canvas.drawLine(Offset(x - 4, y + 4), Offset(x + 4, y - 4), paint);
-        canvas.drawLine(Offset(x - 6, y), Offset(x + 6, y), paint);
-      }
-      _text(
-        canvas,
-        text,
-        Offset(x, (y1 + y2) / 2),
-        background: Palette.background,
-      );
-    }
-
-    hLine(o.top - 22, o.left, o.right, '${layout.widthMm}');
-    vLine(o.right + 24, o.top, o.bottom, '${layout.heightMm}');
-    if (layout.columnWidths.length > 1) {
-      var x = o.left;
-      for (final w in layout.columnWidths) {
-        final next = x + w * g.scale;
-        hLine(o.bottom + 22, x, next, '$w');
-        x = next;
-      }
+    for (final label in g.labels(_locked)) {
+      final flags =
+          flagsOf?.call(label.kind, label.column, label.index) ??
+          (entered: false, locked: false);
+      final entered =
+          flags.entered ||
+          label.kind == DimKind.width ||
+          label.kind == DimKind.height;
+      _label(canvas, label, entered: entered, locked: flags.locked);
     }
   }
 
-  void _text(
+  void _label(
     Canvas canvas,
-    String text,
-    Offset center, {
-    Color color = Palette.ink,
-    double size = 12,
-    Color? background,
+    DimLabel label, {
+    required bool entered,
+    required bool locked,
   }) {
+    final box = label.rect;
+    final rrect = RRect.fromRectAndRadius(box, const Radius.circular(6));
+    canvas.drawRRect(
+      rrect,
+      Paint()..color = entered ? Palette.primary : Colors.white,
+    );
+    if (!entered) {
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..color = const Color(0xffb9c3c2)
+          ..style = PaintingStyle.stroke,
+      );
+    }
+    final color = entered ? Colors.white : Palette.muted;
     final tp = TextPainter(
       text: TextSpan(
-        text: text,
+        text: '${label.value}',
         style: TextStyle(
           fontFamily: appFontFamily,
           color: color,
-          fontSize: size,
+          fontSize: 12,
           fontWeight: FontWeight.w700,
         ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    final box = Rect.fromCenter(
-      center: center,
-      width: tp.width + 10,
-      height: tp.height + 2,
+    final lockSpace = locked ? 14.0 : 0.0;
+    tp.paint(
+      canvas,
+      Offset(
+        box.left + lockSpace + (box.width - lockSpace - tp.width) / 2,
+        box.center.dy - tp.height / 2,
+      ),
     );
-    if (background != null) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(box, const Radius.circular(4)),
-        Paint()..color = background,
-      );
-    }
-    tp.paint(canvas, Offset(box.left + 5, box.top + 1));
+    if (locked) _padlock(canvas, Offset(box.left + 10, box.center.dy), color);
+  }
+
+  void _padlock(Canvas canvas, Offset c, Color color) {
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: c + const Offset(0, 2), width: 8, height: 6),
+        const Radius.circular(1.5),
+      ),
+      Paint()..color = color,
+    );
+    canvas.drawArc(
+      Rect.fromCenter(center: c + const Offset(0, -1), width: 5.5, height: 7),
+      math.pi,
+      math.pi,
+      false,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
+    );
   }
 
   @override
