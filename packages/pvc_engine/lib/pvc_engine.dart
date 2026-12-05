@@ -9,6 +9,7 @@ export 'src/grid.dart';
 export 'src/materials.dart';
 export 'src/models.dart';
 export 'src/serialization.dart';
+export 'src/sliding.dart';
 export 'src/system_definition.dart';
 export 'src/system_formulas.dart';
 

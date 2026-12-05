@@ -1134,3 +1134,47 @@ including 200 seeded random cases). No app/database change.
 - Format clean (57 files). Engine analyze clean, 185 tests passed (12 new).
 - App (read-only check): flutter analyze clean, 47 tests passed.
 - No commit or push.
+
+## C8 — sliding windows (Claude, 2026-12-05)
+
+Scope: packages/pvc_engine only. New `lib/src/sliding.dart` (exported),
+new `test/sliding_test.dart` (9 tests). No catalogue/app/database change.
+
+### Reference items
+- Plan PDF #38 (sliding: 2/3/4 sashes, fixed + moving, mesh, lift-and-slide,
+  overlap formula) and §6.3 "Perge sliding — one example, needs a second":
+  sash height = H − 94, sash width (two sashes) = (W − 12) ÷ 2; the two
+  sashes together exceed the OPENING (inside the frame) because of the
+  overlap. §6.2 Ultratec (one hinged example, semantics unclear) not used.
+
+### Contract
+- `SlidingSystemDefinition(reference, widthRules: [SlidingWidthRule(count,
+  deduction: SourcedMm)], sashHeightDeduction, frameCornerAngle,
+  sashCornerAngle, weldAllowancePerWeldedEnd, widthRounding: (policy,
+  provenance), sashGlassWidthDeduction?, sashGlassHeightDeduction?)`.
+  Sash width = (W − deduction for that sash count) ÷ count; height =
+  H − sashHeightDeduction. Only DECLARED sash counts calculate. Rounding of
+  fractional widths must be declared with a source; `exact` = unknown ->
+  fractional widths are refused.
+- `SlidingWindowDesign(widthMm, heightMm, sashCount, quantity, system)` ->
+  `calculateSlidingWindow` -> `SlidingWindowCalculation(sashWidthMm,
+  sashHeightMm, widthRounded, pieces, glass, notCalculated)`. Frame 2+2 and
+  sash 2×count + 2×count pieces at 45° with the declared weld; glass only
+  when both glass deductions exist. Not calculated (no source): glass for
+  Perge, mesh, lift-and-slide, tracks/rollers, steel.
+- `experimentalPergeSliding`: two sashes only; 12 and 94 from the PDF
+  (referenceDocument); angles, weld 0 and rounding are assumptions, so odd
+  outer widths (e.g. 1501) are refused and nothing is approvable.
+- Sliding is a separate calculation: grid windows, design snapshots and the
+  catalogue are unchanged. Storing sliding systems in the catalogue,
+  snapshots and the cut sheet are follow-ups once a second Perge example
+  (or catalogue data) confirms the rule.
+
+### Needs from the owner
+- A second Perge example (outer size -> sash size) and Perge glass, mesh and
+  roller data; how the workshop rounds a half-millimetre sash width.
+
+### Checks
+- Format clean. Engine analyze clean, 194 tests passed (9 new).
+- App (read-only check): flutter analyze clean, 47 tests passed.
+- Not committed.
