@@ -1895,3 +1895,43 @@ Review only plus the two UI fixes below; no commit or push. The owner's
 - NOT clicked through on Windows (other apps kept stealing window focus from
   the automation): quick grid, mirror, save/apply template. Covered by the
   11 automated tests only; owner to try by hand.
+- Addendum (Claude, Windows, after commit 74266b8): quick grid 3×2 on 1000 mm
+  → 333/333/334 and 750/750; one Ctrl+Z reverts it; mirror → 334/333/333 with
+  handles flipped; template «T 3x2» saved and applied at 2000 mm →
+  668/666/666. All pass. Cosmetic: template subtitle reads
+  «عمود · 2 صفوف · 1000 × 1500 مم 3» (the leading column count is displaced
+  by bidi; isolate the numbers). Test template «T 3x2» left in the owner DB.
+
+## Claude — E1 pricing + E9 Arabic amount in words (engine) — 2026-12-07
+
+Owner decisions (docs/release-plan.md): market Syria; currencies new Syrian
+pound + US dollar; no tax for now (optional, off); all three pricing methods.
+
+### `pricing.dart` (exported)
+- `Currency.syp` (whole liras) / `Currency.usd` (cents). `Money(currency, minor)`
+  integer only; `+ - *`, `percent(basisPoints)`; mixing currencies throws.
+- `ExchangeRate(sypPerUsdMilli:)` = liras per dollar ×1000, entered by the
+  workshop; `convert(money, to)`. All rounding is half away from zero to the
+  smallest unit.
+- Methods: `AreaPricing(pricePerSquareMetre, minimumAreaMm2?)`,
+  `CostPlusPricing(overheadBp, profitBp)` (profit on cost+overhead),
+  `FixedPricing(unitPrice)`.
+- `buildQuote(currency:, items:, extras:, discount:, taxBp:,
+  roundTotalToMinor:, rate:)` → `Quote` with lines, subtotal, discount, tax,
+  roundingAdjustment, total, and owner-only totalCost / profit / belowCost
+  (null unless every line has a cost). `quote.rate` is the rate actually
+  used (null if no conversion) — store it with the quote.
+- `PricingException.messageAr` for user-facing refusals (missing rate, area,
+  cost; discount above subtotal; no lines).
+- No prices, rates, margins or tax defaults exist in the engine.
+
+### `tafqeet.dart` (exported)
+- `amountInArabicWords(Money)` → «فقط ألف ومئتان وخمسون ليرة سورية لا غير»;
+  dollars with cents; `numberToArabicWords(n, feminine:)` up to 10¹²−1.
+
+### Checks
+- Engine: analyze clean, 220 passed (+16). App not touched.
+
+### For the app (Freebuff/Codex)
+- Persist a quote as a snapshot (inputs + rate + result), never recompute an
+  issued quote from today's prices. Profit/cost visible to the owner only.

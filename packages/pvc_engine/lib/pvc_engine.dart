@@ -9,10 +9,12 @@ export 'src/golden_examples.dart';
 export 'src/grid.dart';
 export 'src/materials.dart';
 export 'src/models.dart';
+export 'src/pricing.dart';
 export 'src/serialization.dart';
 export 'src/sliding.dart';
 export 'src/system_definition.dart';
 export 'src/system_formulas.dart';
+export 'src/tafqeet.dart';
 
 export 'src/catalogue.dart';
 export 'src/saw.dart';
