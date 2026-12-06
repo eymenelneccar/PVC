@@ -1,4 +1,5 @@
 import 'production_repository.dart';
+import 'template_repository.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:pvc_engine/pvc_engine.dart';
 import 'catalogue_repository.dart';
@@ -11,7 +12,9 @@ import 'database.dart';
 import 'design_repository.dart';
 
 const backupFormat = 'pvc-diamond-backup';
-const backupFormatVersion = 3;
+
+/// 4 adds saved layout templates. Files of versions 1–3 still restore.
+const backupFormatVersion = 4;
 
 /// One backup file on disk.
 class BackupFile {
@@ -50,6 +53,7 @@ class BackupService {
         'createdAt': now.toIso8601String(),
         'catalogue': (await CatalogueRepository(_db).load()).toJson(),
         'production': await ProductionRepository(_db).exportState(),
+        'templates': await TemplateRepository(_db).exportRows(),
         'designs': [
           for (final r in rows)
             {
@@ -103,22 +107,43 @@ class BackupService {
     final text = await File(path).readAsString();
     final (_, designs) = _parse(text);
     final header = jsonDecode(text) as Map<String, Object?>;
-    if (header['version'] != 1 &&
-        header['catalogue'] is! Map<String, Object?>) {
+    final version = header['version']! as int;
+    if (version != 1 && header['catalogue'] is! Map<String, Object?>) {
       throw const FormatException('Missing catalogue');
     }
-    final catalogue = header['version'] == 1
+    final catalogue = version == 1
         ? null
         : WorkshopCatalogue.fromJson(
             header['catalogue'] as Map<String, Object?>,
           );
     Map<String, Object?>? production;
-    if (header['version'] == 3) {
+    if (version >= 3) {
       if (header['production'] is! Map<String, Object?>) {
         throw const FormatException('Missing production state');
       }
       production = header['production'] as Map<String, Object?>;
       ProductionRepository.validateState(production);
+    }
+    // Version 4 adds templates. Older files leave the stored templates alone.
+    List<Map<String, Object?>>? templates;
+    if (version >= 4) {
+      final raw = header['templates'];
+      if (raw is! List) throw const FormatException('Missing templates');
+      final templateIds = <int>{};
+      templates = [];
+      for (final (i, r) in raw.indexed) {
+        final parsed = TemplateRepository.parseRow(r, i);
+        if (!templateIds.add(parsed.id)) {
+          throw const FormatException('Invalid template id');
+        }
+        templates.add({
+          'id': parsed.id,
+          'name': parsed.name,
+          'template': parsed.template.toJson(),
+          'createdAt': parsed.createdAt,
+          'updatedAt': parsed.updatedAt,
+        });
+      }
     }
     final ids = <int>{};
     final rows = <SavedDesignsCompanion>[];
@@ -137,7 +162,7 @@ class BackupService {
       }
       final snapshot = DesignRepository.decode(jsonEncode(snapshotJson));
       int? id;
-      if (header['version'] == 3) {
+      if (version >= 3) {
         final value = d['id'];
         if (value is! int || value <= 0 || !ids.add(value)) {
           throw const FormatException('Invalid design id');
@@ -169,6 +194,9 @@ class BackupService {
       if (production != null) {
         await ProductionRepository(_db).restoreState(production);
       }
+      if (templates != null) {
+        await TemplateRepository(_db).restoreRows(templates);
+      }
     });
     return rows.length;
   }
@@ -180,11 +208,12 @@ class BackupService {
     } on FormatException {
       throw const FormatException('Backup is not valid JSON.');
     }
+    final version = doc is Map<String, Object?> ? doc['version'] : null;
     if (doc is! Map<String, Object?> ||
         doc['format'] != backupFormat ||
-        (doc['version'] != 1 &&
-            doc['version'] != 2 &&
-            doc['version'] != backupFormatVersion)) {
+        version is! int ||
+        version < 1 ||
+        version > backupFormatVersion) {
       throw const FormatException(
         'Not a PVC DIAMOND backup (or newer version).',
       );

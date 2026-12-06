@@ -62,6 +62,10 @@ Map<String, Object?> planJson(CuttingPlan p) => {
               'origin': c.origin,
               'lengthMm': c.lengthMm,
               'startMicrometres': c.startMicrometres,
+              if (c.startAngleDegrees != null)
+                'startAngleDegrees': c.startAngleDegrees,
+              if (c.endAngleDegrees != null)
+                'endAngleDegrees': c.endAngleDegrees,
             },
         ],
       },
@@ -130,6 +134,14 @@ List<CuttingPlan> plansFromJson(Object? value) {
         final n = _field<int>(c, 'number');
         final mm = _field<int>(c, 'lengthMm');
         final start = _field<int>(c, 'startMicrometres');
+        int? angle(String key) {
+          final v = c[key];
+          if (v != null && (v is! int || v <= 0 || v > 180)) {
+            throw const FormatException('Invalid cut angle');
+          }
+          return v as int?;
+        }
+
         if (n <= 0 ||
             !numbers.add(n) ||
             mm <= 0 ||
@@ -144,6 +156,8 @@ List<CuttingPlan> plansFromJson(Object? value) {
             origin: _field<String>(c, 'origin'),
             lengthMm: mm,
             startMicrometres: start,
+            startAngleDegrees: angle('startAngleDegrees'),
+            endAngleDegrees: angle('endAngleDegrees'),
           ),
         );
         end = start + mm * 1000;
@@ -186,6 +200,16 @@ class InventoryOffcut {
   final int? consumedBy;
 }
 
+/// True when a saved plan predates cut angles: not one cut carries either
+/// angle, so the plan records nothing about the intended saw setup.
+bool planPredatesAngles(StoredCutJob job) => job.plans.every(
+  (p) => p.bars.every(
+    (b) => b.cuts.every(
+      (c) => c.startAngleDegrees == null && c.endAngleDegrees == null,
+    ),
+  ),
+);
+
 class StoredCutJob {
   StoredCutJob(
     this.id,
@@ -221,6 +245,23 @@ class ProductionRepository {
     'INSERT INTO workshop_records(key,json) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET json=excluded.json',
     [key, jsonEncode(value)],
   );
+  Future<String> glassSpec(int id) async {
+    final j = await record('glass:$id');
+    return j == null ? '' : checkedGlassSpec(j['spec']);
+  }
+
+  static String checkedGlassSpec(Object? value) {
+    if (value is! String ||
+        value.length > 200 ||
+        value.contains(RegExp(r'[\r\n]'))) {
+      throw const FormatException('Invalid glass specification');
+    }
+    return value.trim();
+  }
+
+  Future<void> saveGlassSpec(int id, String spec) =>
+      putRecord('glass:$id', {'spec': checkedGlassSpec(spec)});
+
   Future<SystemDefinition?> preferredSystem() async {
     final j = await record('preferred_system');
     return j == null ? null : systemDefinitionFromJson(j);
@@ -358,6 +399,30 @@ class ProductionRepository {
     await db.customStatement('DELETE FROM cut_jobs WHERE id=?', [job.id]);
     return true;
   });
+
+  /// Rebuilds an angle-less plan from the current calculation, so an order
+  /// saved before angles existed shows the real saw setup. Plans already
+  /// started (any cut checked) or confirmed are history and stay untouched.
+  Future<StoredCutJob> rebuildUnstartedAnglelessJob(
+    StoredCutJob job,
+    List<CuttingPlan> plans,
+  ) async {
+    if (job.confirmed || job.checked.isNotEmpty || !planPredatesAngles(job)) {
+      return job;
+    }
+    final payload = jsonEncode(plans.map(planJson).toList());
+    plansFromJson(jsonDecode(payload));
+    await db.transaction(() async {
+      final current = (await findJob(job.signature))!;
+      if (current.confirmed || current.checked.isNotEmpty) return;
+      await db.customStatement(
+        'UPDATE cut_jobs SET payload=?, checked=? WHERE id=?',
+        [payload, '[]', current.id],
+      );
+    });
+    return (await findJob(job.signature))!;
+  }
+
   Future<StoredCutJob> confirm(StoredCutJob job) => db.transaction(() async {
     final current = (await findJob(job.signature))!;
     if (current.confirmed) return current;
@@ -467,6 +532,8 @@ class ProductionRepository {
       final j = _object(r['value']);
       if (key == 'settings') {
         WorkshopSettings.fromJson(j);
+      } else if (RegExp(r'^glass:[1-9][0-9]*$').hasMatch(key)) {
+        checkedGlassSpec(j['spec']);
       } else if (key == 'preferred_system') {
         systemDefinitionFromJson(j);
       } else if (RegExp(r'^selection:[1-9][0-9]*$').hasMatch(key)) {

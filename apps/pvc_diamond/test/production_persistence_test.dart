@@ -64,6 +64,86 @@ DesignSnapshot snapshot() => DesignSnapshot.calculate(
   experimentalAtlantik750,
 );
 void main() {
+  test('cut angles roundtrip, unknown legacy angles and validation', () {
+    final p = planCutting(
+      requests: [
+        CutRequest(
+          materialCode: 'F',
+          lengthMm: 300,
+          quantity: 2,
+          label: 'Angles',
+          startAngleDegrees: 45,
+          endAngleDegrees: 90,
+        ),
+      ],
+      setup: CuttingSetup(barLengthMm: 6500, saw: saw()),
+    );
+    final j = planJson(p);
+    final restored = plansFromJson([j]).single;
+    expect(restored.bars.single.cuts.first.startAngleDegrees, 45);
+    expect(restored.bars.single.cuts.first.endAngleDegrees, 90);
+    expect(restored.angleSettings, p.angleSettings);
+    final cuts = ((j['bars'] as List).single as Map)['cuts'] as List;
+    for (final c in cuts.cast<Map>()) {
+      c.remove('startAngleDegrees');
+      c.remove('endAngleDegrees');
+    }
+    expect(
+      plansFromJson([j]).single.bars.single.cuts.first.startAngleDegrees,
+      isNull,
+    );
+    (cuts.first as Map)['startAngleDegrees'] = 181;
+    expect(() => plansFromJson([j]), throwsFormatException);
+    (cuts.first as Map)['startAngleDegrees'] = 135;
+    expect(
+      plansFromJson([j]).single.bars.single.cuts.first.startAngleDegrees,
+      135,
+    );
+    (cuts.first as Map)['startAngleDegrees'] = '45';
+    expect(() => plansFromJson([j]), throwsFormatException);
+  });
+
+  test(
+    'glass specification and supplier minimum survive restart and backup',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('pvc_glass');
+      final file = File('${dir.path}/database.sqlite');
+      var db = AppDatabase(NativeDatabase(file));
+      var r = ProductionRepository(db);
+      final id = await DesignRepository(db).create('Glass order', snapshot());
+      await r.saveGlassSpec(id, '4-16-4 شفاف');
+      await r.saveSettings(
+        WorkshopSettings(
+          minimumGlassAreaMm2: 500000,
+          minimumGlassAreaSource: 'قائمة المصنع',
+        ),
+      );
+      await db.close();
+      db = AppDatabase(NativeDatabase(file));
+      r = ProductionRepository(db);
+      expect(await r.glassSpec(id), '4-16-4 شفاف');
+      expect((await r.settings()).minimumGlassAreaMm2, 500000);
+      final backup = BackupService(DesignRepository(db), dir);
+      final saved = await backup.create();
+      await r.saveGlassSpec(id, 'Changed');
+      await r.saveSettings(WorkshopSettings());
+      await backup.restore(saved.path);
+      expect(await r.glassSpec(id), '4-16-4 شفاف');
+      expect((await r.settings()).minimumGlassAreaSource, 'قائمة المصنع');
+      expect(await r.glassSpec(999), '');
+      expect(
+        WorkshopSettings.fromJson({
+          'version': 1,
+          'saws': [],
+          'conversions': [],
+        }).minimumGlassAreaMm2,
+        isNull,
+      );
+      await db.close();
+      await dir.delete(recursive: true);
+    },
+  );
+
   test('trimmed new bar saves confirms reopens and restores backup', () async {
     final dir = await Directory.systemTemp.createTemp('pvc_trim');
     final file = File('${dir.path}/database.sqlite');
@@ -77,6 +157,8 @@ void main() {
           quantity: 2,
           label: 'Frame',
           origin: 'trim-order',
+          startAngleDegrees: 45,
+          endAngleDegrees: 90,
         ),
       ],
       setup: CuttingSetup(barLengthMm: 6500, saw: saw(trim: 10)),
@@ -94,6 +176,8 @@ void main() {
     job = (await r.findJob('trim-order'))!;
     expect(job.checked.length, 1);
     expect(job.plans.single.bars.single.trimMm, 10);
+    expect(job.plans.single.bars.single.cuts.first.startAngleDegrees, 45);
+    expect(job.plans.single.bars.single.cuts.first.endAngleDegrees, 90);
     await r.confirm(job);
     expect((await r.inventory()).single.offcut.lengthMm, 5883);
     final before = jsonEncode(await r.exportState());

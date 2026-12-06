@@ -84,7 +84,7 @@ void main() {
       ),
     );
     expect(t.takeException(), isNull);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('1\nغير محدد / غير محدد'), findsOneWidget);
   });
   testWidgets('new bar diagram offsets pieces by start trim at phone width', (
     t,

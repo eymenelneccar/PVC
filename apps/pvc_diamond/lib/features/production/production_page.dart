@@ -9,6 +9,7 @@ import '../../data/catalogue_repository.dart';
 import '../../data/design_repository.dart';
 import '../../data/workshop_settings.dart';
 import 'workshop_settings_page.dart';
+import 'glass_order_panel.dart';
 
 /// Cosmetic labels, approval and provenance must not erase saw progress.
 Object? cuttingIdentity(Object? value) {
@@ -45,6 +46,8 @@ class ProductionPage extends StatefulWidget {
     required this.calculation,
     this.initialSettings,
     this.currentSavedId,
+    this.glassSpec,
+    this.currentTitle,
     super.key,
   });
   final CatalogueRepository catalogueRepository;
@@ -52,6 +55,8 @@ class ProductionPage extends StatefulWidget {
   final GridWindowCalculation calculation;
   final WorkshopSettings? initialSettings;
   final int? currentSavedId;
+  final String? glassSpec;
+  final String? currentTitle;
   @override
   State<ProductionPage> createState() => _ProductionPageState();
 }
@@ -73,6 +78,7 @@ class _ProductionPageState extends State<ProductionPage> {
   ProductionRepository get repository =>
       ProductionRepository(widget.designRepository.db);
   List<(String, GridWindowCalculation)> calculations = [];
+  final glassSpecs = <String, String>{};
   @override
   void initState() {
     super.initState();
@@ -85,6 +91,13 @@ class _ProductionPageState extends State<ProductionPage> {
       final s = widget.initialSettings ?? await repository.settings();
       final d = await widget.designRepository.list();
       final storedOffcuts = await repository.inventory();
+      final specs = <String, String>{
+        'الحالي':
+            widget.glassSpec ??
+            (widget.currentSavedId == null
+                ? ''
+                : await repository.glassSpec(widget.currentSavedId!)),
+      };
       final context = widget.currentSavedId == null
           ? null
           : await repository.record('selection:${widget.currentSavedId}');
@@ -102,6 +115,7 @@ class _ProductionPageState extends State<ProductionPage> {
       );
       for (final id in (selected.toList()..sort())) {
         final (title, snapshot) = await widget.designRepository.load(id);
+        specs['$title (#$id)'] = await repository.glassSpec(id);
         list.add((
           '$title (#$id)',
           calculateGridWindow(snapshot.design, snapshot.system),
@@ -116,6 +130,9 @@ class _ProductionPageState extends State<ProductionPage> {
               .where((entry) => entry.id != widget.currentSavedId)
               .toList();
           calculations = list;
+          glassSpecs
+            ..clear()
+            ..addAll(specs);
           _appliedSelection
             ..clear()
             ..addAll(selected);
@@ -140,13 +157,15 @@ class _ProductionPageState extends State<ProductionPage> {
 
   Future<void> combine() async {
     try {
+      final specs = <String, String>{'الحالي': glassSpecs['الحالي'] ?? ''};
       final list = <(String, GridWindowCalculation)>[
         ('الحالي', widget.calculation),
       ];
       for (final id in (selected.toList()..sort())) {
         final (title, snapshot) = await widget.designRepository.load(id);
+        specs['$title (#$id)'] = await repository.glassSpec(id);
         list.add((
-          title,
+          '$title (#$id)',
           calculateGridWindow(snapshot.design, snapshot.system),
         ));
       }
@@ -158,6 +177,9 @@ class _ProductionPageState extends State<ProductionPage> {
       if (mounted) {
         setState(() {
           calculations = list;
+          glassSpecs
+            ..clear()
+            ..addAll(specs);
           _appliedSelection
             ..clear()
             ..addAll(selected);
@@ -239,14 +261,17 @@ class _ProductionPageState extends State<ProductionPage> {
             ],
           },
       ],
-      'settings': settings!.toJson(),
+      'settings': Map<String, Object?>.from(settings!.toJson())
+        ..remove('minimumGlassAreaMm2')
+        ..remove('minimumGlassAreaSource'),
     }),
   );
   Future<void> syncJob(String signature, List<CuttingPlan> plans) async {
     if (_jobLoading) return;
     _jobLoading = true;
     try {
-      final job = await repository.ensureJob(signature, plans);
+      var job = await repository.ensureJob(signature, plans);
+      job = await repository.rebuildUnstartedAnglelessJob(job, plans);
       if (mounted && this.signature() == signature) setState(() => _job = job);
     } catch (_) {
       if (mounted) {
@@ -406,6 +431,7 @@ class _ProductionPageState extends State<ProductionPage> {
 
     final sig = signature();
     final job = _job?.signature == sig ? _job : null;
+    final showAngles = job == null || !planPredatesAngles(job);
     if (job != null) {
       plans = job.plans;
       missing = [];
@@ -421,7 +447,7 @@ class _ProductionPageState extends State<ProductionPage> {
       });
     }
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('التصنيع'),
@@ -448,6 +474,7 @@ class _ProductionPageState extends State<ProductionPage> {
               Tab(text: 'مواد'),
               Tab(text: 'شراء'),
               Tab(text: 'قص'),
+              Tab(text: 'زجاج'),
             ],
           ),
         ),
@@ -572,7 +599,7 @@ class _ProductionPageState extends State<ProductionPage> {
                 for (final code in missing) Text('$code: إعداد القص غير محسوب'),
                 for (final plan in plans) ...[
                   Text(
-                    '${plan.materialCode} · أعواد جديدة ${plan.newBars} · بواقٍ مستخدمة ${plan.offcutsUsed} · هالك ${plan.wasteMicrometres / 1000} مم · ${job?.confirmed == true ? 'بواقٍ محفوظة' : 'بواقٍ قابلة للحفظ'} ${plan.keptOffcutsMm.join('، ')} ${plan.provablyMinimal && plan.unplaced.isEmpty ? '· مثالي مثبت' : ''}',
+                    '${plan.materialCode} · ضبط المنشار ${plan.angleSettings} مرة · أعواد جديدة ${plan.newBars} · بواقٍ مستخدمة ${plan.offcutsUsed} · هالك ${plan.wasteMicrometres / 1000} مم · ${job?.confirmed == true ? 'بواقٍ محفوظة' : 'بواقٍ قابلة للحفظ'} ${plan.keptOffcutsMm.join('، ')} ${plan.provablyMinimal && plan.unplaced.isEmpty ? '· مثالي مثبت' : ''}',
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                   for (final bar in plan.bars)
@@ -592,7 +619,7 @@ class _ProductionPageState extends State<ProductionPage> {
                                 textDirection: TextDirection.ltr,
                               ),
                             ),
-                            BarDiagram(bar: bar),
+                            BarDiagram(bar: bar, showAngles: showAngles),
                             for (final cut in bar.cuts)
                               CheckboxListTile(
                                 key: ValueKey(
@@ -614,7 +641,9 @@ class _ProductionPageState extends State<ProductionPage> {
                                 title: Text(
                                   '${cut.number} · ${cut.lengthMm} مم · ${cut.label}',
                                 ),
-                                subtitle: Text(cut.origin),
+                                subtitle: Text(
+                                  '${cut.origin}${showAngles ? ' · ${cutAngles(cut)}' : ''}',
+                                ),
                               ),
                             Text('المتبقي: ${bar.remainderMm} مم'),
                           ],
@@ -626,6 +655,19 @@ class _ProductionPageState extends State<ProductionPage> {
                 ],
               ],
             ),
+            GlassOrderPanel(
+              order: glassOrder([
+                for (final (origin, calculation) in calculations)
+                  ...glassRequestsFor(
+                    calculation,
+                    origin: origin == 'الحالي'
+                        ? (widget.currentTitle ?? origin)
+                        : origin,
+                    spec: glassSpecs[origin] ?? '',
+                  ),
+              ], minimumChargeableAreaMm2: s.minimumGlassAreaMm2),
+              minimumSource: s.minimumGlassAreaSource,
+            ),
           ],
         ),
       ),
@@ -634,8 +676,12 @@ class _ProductionPageState extends State<ProductionPage> {
 }
 
 class BarDiagram extends StatelessWidget {
-  const BarDiagram({required this.bar, super.key});
+  const BarDiagram({required this.bar, this.showAngles = true, super.key});
   final BarPlan bar;
+
+  /// False for a plan saved before angles existed: its cuts have no angle
+  /// data at all, so «غير محدد / غير محدد» would be misleading.
+  final bool showAngles;
   @override
   Widget build(BuildContext context) => SizedBox(
     height: 40,
@@ -664,7 +710,14 @@ class BarDiagram extends StatelessWidget {
                         ? Theme.of(context).colorScheme.primaryContainer
                         : Theme.of(context).colorScheme.secondaryContainer,
                     child: Center(
-                      child: Text('${cut.number}', overflow: TextOverflow.clip),
+                      child: FittedBox(
+                        child: Text(
+                          showAngles
+                              ? '${cut.number}\n${cutAngles(cut)}'
+                              : '${cut.number}',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -690,3 +743,6 @@ class BarDiagram extends StatelessWidget {
     ),
   );
 }
+
+String cutAngles(CutPlacement cut) =>
+    '${cut.startAngleDegrees == null ? 'غير محدد' : '${cut.startAngleDegrees}°'} / ${cut.endAngleDegrees == null ? 'غير محدد' : '${cut.endAngleDegrees}°'}';

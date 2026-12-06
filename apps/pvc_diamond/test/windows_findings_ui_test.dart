@@ -240,6 +240,12 @@ void main() {
     }
 
     await open();
+    expect(find.textContaining('ضبط المنشار'), findsWidgets);
+    await t.tap(find.widgetWithText(Tab, 'زجاج'));
+    await settle(t);
+    expect(find.textContaining('نوع الزجاج غير محدد'), findsOneWidget);
+    await t.tap(find.widgetWithText(Tab, 'قص'));
+    await settle(t);
     expect(
       find.text('F-TEST · 1077 مم · ناتج قص مؤكد: خطة 1، عود 1'),
       findsOneWidget,
@@ -328,12 +334,23 @@ void main() {
       await t.tap(find.byKey(const ValueKey('save')));
       await settle(t);
       await title(t, 'After catalogue choice');
+      await t.ensureVisible(find.byKey(const ValueKey('glass-spec')));
+      await t.enterText(
+        find.byKey(const ValueKey('glass-spec')),
+        '4-16-4 شفاف',
+      );
+      await t.tap(find.byKey(const ValueKey('save')));
+      await settle(t);
       var row = ((await t.runAsync(
         repo.list,
       ))!).firstWhere((r) => r.title == 'After catalogue choice');
       expect(
         ((await t.runAsync(() => repo.load(row.id)))!).$2.system.reference.id,
         'chosen',
+      );
+      expect(
+        await t.runAsync(() => storage.production.glassSpec(row.id)),
+        '4-16-4 شفاف',
       );
       await t.tap(find.byKey(const ValueKey('library')));
       await settle(t);

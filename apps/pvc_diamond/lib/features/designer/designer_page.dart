@@ -1,5 +1,6 @@
 import '../production/production_page.dart';
 import '../../data/catalogue_repository.dart';
+import '../../data/template_repository.dart';
 import '../catalogue/catalogue_page.dart';
 import 'dart:convert';
 
@@ -15,6 +16,7 @@ import '../../documents/cut_sheet_preview_page.dart';
 import '../library/saved_designs_page.dart';
 import 'calculation_panel.dart';
 import 'design_state.dart';
+import 'templates_page.dart';
 import 'window_painter.dart';
 
 final sampleSystem = experimentalAtlantik750.reference;
@@ -31,7 +33,16 @@ class DesignerPage extends StatefulWidget {
 class _DesignerPageState extends State<DesignerPage> {
   final _width = TextEditingController(text: '1200');
   final _height = TextEditingController(text: '1500');
+  final _glassSpec = TextEditingController();
+  final _drawingFocus = FocusNode(debugLabel: 'Drawing keyboard');
+  Boundary? _selectedBoundary;
+  final _undo = <String>[];
+  final _redo = <String>[];
+  String _historyCurrent = '';
+  bool _restoringHistory = false;
   final _quantity = TextEditingController(text: '1');
+  final _quickColumns = TextEditingController(text: '2');
+  final _quickRows = TextEditingController(text: '1');
   final List<EditableColumn> _columns = [];
   (int, int) _selected = (0, 0);
 
@@ -59,6 +70,7 @@ class _DesignerPageState extends State<DesignerPage> {
     super.initState();
     _applyPreset(layoutPresets.first, notify: false);
     _savedJson = _designJson(_resolve());
+    _historyCurrent = _captureEditor();
     _restorePreference();
   }
 
@@ -84,9 +96,13 @@ class _DesignerPageState extends State<DesignerPage> {
 
   @override
   void dispose() {
+    _drawingFocus.dispose();
+    _glassSpec.dispose();
     _width.dispose();
     _height.dispose();
     _quantity.dispose();
+    _quickColumns.dispose();
+    _quickRows.dispose();
     for (final c in _columns) {
       c.dispose();
     }
@@ -129,13 +145,165 @@ class _DesignerPageState extends State<DesignerPage> {
     });
   }
 
+  String _captureEditor() => jsonEncode({
+    'width': _width.text,
+    'height': _height.text,
+    'quantity': _quantity.text,
+    'glass': _glassSpec.text,
+    'unit': lengthUnit.value.index,
+    'columns': [
+      for (final c in _columns)
+        {
+          'size': c.width.text,
+          'entered': c.entered,
+          'locked': c.locked,
+          'rows': [
+            for (final r in c.rows)
+              {
+                'size': r.height.text,
+                'entered': r.entered,
+                'locked': r.locked,
+                'opening': r.opening.index,
+              },
+          ],
+        },
+    ],
+  });
+  void _clearHistory() {
+    _undo.clear();
+    _redo.clear();
+    _selectedBoundary = null;
+    _historyCurrent = _captureEditor();
+  }
+
+  void _checkpoint() {
+    if (_restoringHistory || _historyCurrent.isEmpty) return;
+    _undo.add(_historyCurrent);
+    if (_undo.length > 100) _undo.removeAt(0);
+    _redo.clear();
+  }
+
+  void _restoreEditor(String text) {
+    final j = jsonDecode(text) as Map;
+    _restoringHistory = true;
+    lengthUnit.value = LengthUnit.values[j['unit'] as int];
+    _width.text = j['width'] as String;
+    _height.text = j['height'] as String;
+    _quantity.text = j['quantity'] as String;
+    _glassSpec.text = j['glass'] as String;
+    _replaceColumns([
+      for (final c in j['columns'] as List)
+        EditableColumn(0, [
+            for (final r in c['rows'] as List)
+              EditableRow(0, OpeningMode.values[r['opening'] as int])
+                ..height.text = r['size'] as String
+                ..entered = r['entered'] as bool
+                ..locked = r['locked'] as bool,
+          ])
+          ..width.text = c['size'] as String
+          ..entered = c['entered'] as bool
+          ..locked = c['locked'] as bool,
+    ]);
+    _selected = (0, 0);
+    _selectedBoundary = null;
+    _drag = null;
+    _lastValid = null;
+    _resolve();
+    _revision++;
+    _historyCurrent = text;
+    _restoringHistory = false;
+  }
+
+  void _historyStep(bool redo) {
+    final from = redo ? _redo : _undo;
+    final to = redo ? _undo : _redo;
+    if (from.isEmpty) return;
+    setState(() {
+      to.add(_captureEditor());
+      _restoreEditor(from.removeLast());
+    });
+  }
+
+  void _typed([EditableSpan? span]) {
+    _checkpoint();
+    setState(() {
+      if (span != null) span.entered = true;
+      _historyCurrent = _captureEditor();
+    });
+  }
+
+  KeyEventResult _drawingKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final control =
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed;
+    if (control && key == LogicalKeyboardKey.keyZ) {
+      _historyStep(false);
+      return KeyEventResult.handled;
+    }
+    if (control && key == LogicalKeyboardKey.keyY) {
+      _historyStep(true);
+      return KeyEventResult.handled;
+    }
+    final b = _selectedBoundary;
+    if (b == null) return KeyEventResult.ignored;
+    final delta = b.vertical
+        ? (key == LogicalKeyboardKey.arrowRight
+              ? 10
+              : key == LogicalKeyboardKey.arrowLeft
+              ? -10
+              : 0)
+        : (key == LogicalKeyboardKey.arrowDown
+              ? 10
+              : key == LogicalKeyboardKey.arrowUp
+              ? -10
+              : 0);
+    if (delta == 0) return KeyEventResult.ignored;
+    final layout = _resolve();
+    if (!layout.isValid ||
+        b.column >= _columns.length ||
+        b.index + 1 >=
+            (b.vertical ? _columns.length : _columns[b.column].rows.length)) {
+      return KeyEventResult.handled;
+    }
+    final spans = b.vertical
+        ? _columns as List<EditableSpan>
+        : _columns[b.column].rows;
+    final sizes = b.vertical
+        ? layout.columnWidths
+        : layout.rowHeights[b.column];
+    final i = b.index;
+    final last = spans.length - 1;
+    if (spans[i].locked || (i + 1 != last && spans[i + 1].locked)) {
+      _toast('القاطع مقفل؛ افتح القفل أولاً.');
+      return KeyEventResult.handled;
+    }
+    final a = sizes[i] + delta;
+    final other = sizes[i + 1] - delta;
+    if (a < minSpanMm || other < minSpanMm) return KeyEventResult.handled;
+    _edit(() {
+      spans[i].size.text = formatLength(a);
+      spans[i].entered = true;
+      if (i + 1 != last) {
+        spans[i + 1].size.text = formatLength(other);
+        spans[i + 1].entered = true;
+      }
+    });
+    return KeyEventResult.handled;
+  }
+
   void _edit(VoidCallback change) {
+    _checkpoint();
     setState(() {
       change();
       _revision++;
       final (c, r) = _selected;
       final col = c.clamp(0, _columns.length - 1);
       _selected = (col, r.clamp(0, _columns[col].rows.length - 1));
+      _historyCurrent = _captureEditor();
     });
   }
 
@@ -195,8 +363,12 @@ class _DesignerPageState extends State<DesignerPage> {
 
   // ------------------------------------------------------------ persistence
 
-  String? _designJson(ResolvedLayout layout) => layout.isValid
-      ? jsonEncode(gridDesignToJson(layout.toDesign(sampleSystem)))
+  String? _designJson(ResolvedLayout layout, {String? glassSpec}) =>
+      layout.isValid
+      ? jsonEncode({
+          'design': gridDesignToJson(layout.toDesign(sampleSystem)),
+          'glassSpec': (glassSpec ?? _glassSpec.text).trim(),
+        })
       : null;
 
   bool _isDirty(ResolvedLayout layout) => _designJson(layout) != _savedJson;
@@ -218,6 +390,7 @@ class _DesignerPageState extends State<DesignerPage> {
       _toast('أكمل المقاسات قبل الحفظ.');
       return;
     }
+    final savedGlassSpec = _glassSpec.text;
     final design = layout.toDesign(sampleSystem);
     DesignSnapshot snapshot;
     try {
@@ -238,16 +411,23 @@ class _DesignerPageState extends State<DesignerPage> {
     }
     setState(() => _saving = true);
     try {
-      if (id == null) {
-        id = await storage.repository.create(title!, snapshot);
-      } else {
-        await storage.repository.update(id, title!, snapshot);
-      }
+      id = await storage.repository.db.transaction(() async {
+        final savedId = id;
+        final int next;
+        if (savedId == null) {
+          next = await storage.repository.create(title!, snapshot);
+        } else {
+          await storage.repository.update(savedId, title!, snapshot);
+          next = savedId;
+        }
+        await storage.production.saveGlassSpec(next, savedGlassSpec);
+        return next;
+      });
       if (!mounted) return;
       setState(() {
         _savedId = id;
         _savedTitle = title;
-        _savedJson = _designJson(layout);
+        _savedJson = _designJson(layout, glassSpec: savedGlassSpec);
       });
       _toast(
         snapshot.result == null
@@ -308,7 +488,9 @@ class _DesignerPageState extends State<DesignerPage> {
   Future<void> _load(AppStorage storage, int id) async {
     final String title;
     final DesignSnapshot snapshot;
+    final String glassSpec;
     try {
+      glassSpec = await storage.production.glassSpec(id);
       (title, snapshot) = await storage.repository.load(id);
     } on FormatException {
       _toast('هذا التصميم المحفوظ تالف ولا يمكن فتحه.');
@@ -318,6 +500,7 @@ class _DesignerPageState extends State<DesignerPage> {
     final d = snapshot.design;
     _activeSystem = snapshot.system;
     _edit(() {
+      _glassSpec.text = glassSpec;
       _width.text = formatLength(d.widthMm);
       _height.text = formatLength(d.heightMm);
       _quantity.text = '${d.quantity}';
@@ -331,7 +514,10 @@ class _DesignerPageState extends State<DesignerPage> {
       _savedId = id;
       _savedTitle = title;
     });
-    setState(() => _savedJson = _designJson(_resolve()));
+    setState(() {
+      _savedJson = _designJson(_resolve());
+      _clearHistory();
+    });
     final ref = snapshot.system.reference;
     if (ref.id != sampleSystem.id || ref.version != sampleSystem.version) {
       _toast(
@@ -375,6 +561,8 @@ class _DesignerPageState extends State<DesignerPage> {
     setState(() {
       _savedId = null;
       _savedTitle = null;
+      _glassSpec.clear();
+      _clearHistory();
       _savedJson = _designJson(_resolve());
     });
   }
@@ -394,6 +582,9 @@ class _DesignerPageState extends State<DesignerPage> {
     final g = _geometry();
     final b = g?.hitBoundary(d.localPosition);
     if (g == null || b == null) return;
+    _drawingFocus.requestFocus();
+    _selectedBoundary = b;
+    _checkpoint();
     final layout = g.layout;
     final int a;
     final int pair;
@@ -434,11 +625,21 @@ class _DesignerPageState extends State<DesignerPage> {
     setState(() {});
   }
 
-  void _dragEnd([Object? _]) => setState(() => _drag = null);
+  void _dragEnd([Object? _]) => setState(() {
+    _drag = null;
+    _historyCurrent = _captureEditor();
+  });
 
   void _tap(TapUpDetails d) {
+    _drawingFocus.requestFocus();
     final g = _geometry();
     if (g == null) return;
+    final boundary = g.hitBoundary(d.localPosition);
+    if (boundary != null) {
+      setState(() => _selectedBoundary = boundary);
+      return;
+    }
+    _selectedBoundary = null;
     final label = g.hitLabel(
       d.localPosition,
       (k, c, i) => _flags(k, c, i).locked,
@@ -533,6 +734,189 @@ class _DesignerPageState extends State<DesignerPage> {
     _applyPreset(layoutPresets.first, notify: false);
   });
 
+  // ------------------------------------------------- C4/C15/C13 accelerators
+
+  /// C4: one press builds [columns] equal columns of [rows] equal rows. The
+  /// mm remainder goes to the last column and the last row, so the sums stay
+  /// exactly at the outer size. Bounds are the designer's own limits.
+  void _applyQuickGrid() {
+    final columns = int.tryParse(normalizeDigits(_quickColumns.text).trim());
+    final rows = int.tryParse(normalizeDigits(_quickRows.text).trim());
+    final width = parseLength(_width.text);
+    final height = parseLength(_height.text);
+    if (width == null || height == null) {
+      _toast('أدخل العرض والارتفاع أولاً.');
+      return;
+    }
+    if (columns == null || columns < 1 || columns > maxColumns) {
+      _toast('عدد الأعمدة من 1 إلى $maxColumns.');
+      return;
+    }
+    if (rows == null || rows < 1 || rows > maxRowsPerColumn) {
+      _toast('عدد الصفوف من 1 إلى $maxRowsPerColumn.');
+      return;
+    }
+    final widths = equalSplit(width, columns);
+    if (widths == null) {
+      _toast(
+        'العرض ${formatLength(width)} ${unitLabel()} لا يكفي لـ $columns '
+        'أعمدة: أقل عرض للعمود ${formatLength(minSpanMm)} ${unitLabel()}.',
+      );
+      return;
+    }
+    final heights = equalSplit(height, rows);
+    if (heights == null) {
+      _toast(
+        'الارتفاع ${formatLength(height)} ${unitLabel()} لا يكفي لـ $rows '
+        'صفوف: أقل ارتفاع للخانة ${formatLength(minSpanMm)} ${unitLabel()}.',
+      );
+      return;
+    }
+    _edit(() {
+      final previous = [..._columns];
+      _replaceColumns([
+        for (final (i, w) in widths.indexed)
+          EditableColumn(w, [
+            for (final (j, h) in heights.indexed)
+              EditableRow(
+                h,
+                i < previous.length && j < previous[i].rows.length
+                    ? previous[i].rows[j].opening
+                    : OpeningMode.hingedRight,
+              ),
+          ]),
+      ]);
+      _selected = (0, 0);
+    });
+  }
+
+  /// C15: mirror the window left↔right. Column order is reversed and every
+  /// handed pane swaps sides; fixed and tilt panes keep their type. Sizes move
+  /// with their position from the left, so the calculation does not change.
+  void _mirror() {
+    final layout = _resolve();
+    if (!layout.isValid) {
+      _toast('أكمل المقاسات قبل العكس.');
+      return;
+    }
+    final mirrored = mirrorLayout(layout);
+    final count = _columns.length;
+    _edit(() {
+      final old = [..._columns];
+      _replaceColumns([
+        for (final (i, w) in mirrored.columnWidths.indexed)
+          EditableColumn(w, [
+              for (final (j, h) in mirrored.rowHeights[i].indexed)
+                EditableRow(h, mirrored.openings[i][j])
+                  ..entered = old[count - 1 - i].rows[j].entered
+                  ..locked = old[count - 1 - i].rows[j].locked,
+            ])
+            ..entered = old[count - 1 - i].entered
+            ..locked = old[count - 1 - i].locked,
+      ]);
+      _selected = (count - 1 - _selected.$1, _selected.$2);
+    });
+  }
+
+  /// C13: saves the current split (openings and proportions only) by name.
+  Future<void> _saveTemplate() async {
+    final storage = widget.storage;
+    if (storage == null) {
+      _toast('القوالب غير متاحة في معاينة المتصفح.');
+      return;
+    }
+    final layout = _resolve();
+    if (!layout.isValid) {
+      _toast('أكمل المقاسات قبل حفظ القالب.');
+      return;
+    }
+    final name = await askTitle(
+      context,
+      'حفظ كقالب',
+      'شباك ${layout.widthMm}×${layout.heightMm}',
+    );
+    if (name == null || !mounted) return;
+    try {
+      final template = DesignTemplate.fromDesign(
+        name,
+        layout.toDesign(sampleSystem),
+      );
+      await TemplateRepository(storage.repository.db).create(template);
+      if (!mounted) return;
+      _toast('تم حفظ القالب «${template.name}»');
+    } on Object {
+      if (mounted) _toast('تعذّر حفظ القالب. لم يتغيّر شيء.');
+    }
+  }
+
+  Future<void> _openTemplates() async {
+    final storage = widget.storage;
+    if (storage == null) {
+      _toast('القوالب غير متاحة في معاينة المتصفح.');
+      return;
+    }
+    final applied = await Navigator.push<TemplateApplication>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TemplatesPage(
+          repository: TemplateRepository(storage.repository.db),
+          systemName: _activeSystem.reference.systemName,
+          supportedOpenings: _activeSystem.supportedOpenings,
+        ),
+      ),
+    );
+    if (applied == null || !mounted) return;
+    _applyTemplate(applied);
+  }
+
+  /// Applies a template on the CURRENT system as a new, unsaved design.
+  void _applyTemplate(TemplateApplication applied) {
+    final template = applied.template;
+    final unsupported = [
+      for (final o in template.openings)
+        if (!_activeSystem.supportedOpenings.contains(o)) o,
+    ];
+    if (unsupported.isNotEmpty) {
+      _toast(
+        'القالب غير مدعوم في النظام الحالي '
+        '(${_activeSystem.reference.systemName}): '
+        'نوع الفتح ${unsupported.map(openingLabel).join('، ')}. '
+        'لم يُطبَّق شيء ولم يُستبدل بنوع آخر.',
+      );
+      return;
+    }
+    final quantity = parsePositive(_quantity.text, maxQuantity) ?? 1;
+    final (layout, error) = template.layoutAt(
+      widthMm: applied.widthMm,
+      heightMm: applied.heightMm,
+      quantity: quantity,
+    );
+    if (layout == null) {
+      _toast(error ?? 'تعذّر تطبيق القالب على هذا المقاس.');
+      return;
+    }
+    _edit(() {
+      _width.text = formatLength(layout.widthMm);
+      _height.text = formatLength(layout.heightMm);
+      _glassSpec.clear();
+      _replaceColumns([
+        for (final (i, w) in layout.columnWidths.indexed)
+          EditableColumn(w, [
+            for (final (j, h) in layout.rowHeights[i].indexed)
+              EditableRow(h, layout.openings[i][j]),
+          ]),
+      ]);
+      _selected = (0, 0);
+      _savedId = null;
+      _savedTitle = null;
+    });
+    setState(() {
+      _savedJson = _designJson(_resolve());
+      _clearHistory();
+    });
+    _toast('طُبّق القالب «${template.name}»');
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_preferenceReady) {
@@ -600,6 +984,8 @@ class _DesignerPageState extends State<DesignerPage> {
                       designRepository: storage.repository,
                       calculation: calc,
                       currentSavedId: _savedId,
+                      glassSpec: _glassSpec.text.trim(),
+                      currentTitle: _savedTitle ?? 'تصميم غير محفوظ',
                     ),
                   ),
                 );
@@ -654,6 +1040,12 @@ class _DesignerPageState extends State<DesignerPage> {
               icon: const Icon(Icons.note_add_outlined),
             ),
           IconButton(
+            key: const ValueKey('templates'),
+            tooltip: 'القوالب',
+            onPressed: _openTemplates,
+            icon: const Icon(Icons.bookmarks_outlined),
+          ),
+          IconButton(
             key: const ValueKey('library'),
             tooltip: 'المحفوظات',
             onPressed: _openLibrary,
@@ -676,13 +1068,24 @@ class _DesignerPageState extends State<DesignerPage> {
             PopupMenuButton<String>(
               key: const ValueKey('more'),
               tooltip: 'المزيد',
-              onSelected: (v) => v == 'pdf' ? _openCutSheet() : _newDesign(),
+              onSelected: (v) => switch (v) {
+                'pdf' => _openCutSheet(),
+                'templates' => _openTemplates(),
+                _ => _newDesign(),
+              },
               itemBuilder: (_) => const [
                 PopupMenuItem(
                   value: 'pdf',
                   child: ListTile(
                     leading: Icon(Icons.picture_as_pdf_outlined),
                     title: Text('ورقة تفصيل PDF'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'templates',
+                  child: ListTile(
+                    leading: Icon(Icons.bookmarks_outlined),
+                    title: Text('القوالب'),
                   ),
                 ),
                 PopupMenuItem(
@@ -853,7 +1256,19 @@ class _DesignerPageState extends State<DesignerPage> {
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
-                if (total != null)
+                IconButton(
+                  key: const ValueKey('undo-design'),
+                  tooltip: 'تراجع Ctrl+Z',
+                  onPressed: _undo.isEmpty ? null : () => _historyStep(false),
+                  icon: const Icon(Icons.undo),
+                ),
+                IconButton(
+                  key: const ValueKey('redo-design'),
+                  tooltip: 'إعادة Ctrl+Y',
+                  onPressed: _redo.isEmpty ? null : () => _historyStep(true),
+                  icon: const Icon(Icons.redo),
+                ),
+                if (total != null && !compact)
                   Text(
                     '${total.toStringAsFixed(2)} م² × ${layout.quantity}',
                     key: const ValueKey('outer-area'),
@@ -871,48 +1286,59 @@ class _DesignerPageState extends State<DesignerPage> {
                     builder: (context, box) {
                       final size = Size(box.maxWidth, box.maxHeight);
                       _canvas = size;
-                      return RawGestureDetector(
-                        key: const ValueKey('window-drawing'),
-                        gestures: {
-                          TapGestureRecognizer:
-                              GestureRecognizerFactoryWithHandlers<
-                                TapGestureRecognizer
-                              >(
-                                TapGestureRecognizer.new,
-                                (t) => t.onTapUp = _tap,
+                      return Focus(
+                        focusNode: _drawingFocus,
+                        onKeyEvent: _drawingKey,
+                        child: RawGestureDetector(
+                          key: const ValueKey('window-drawing'),
+                          gestures: {
+                            TapGestureRecognizer:
+                                GestureRecognizerFactoryWithHandlers<
+                                  TapGestureRecognizer
+                                >(
+                                  TapGestureRecognizer.new,
+                                  (t) => t.onTapUp = _tap,
+                                ),
+                            _HDrag:
+                                GestureRecognizerFactoryWithHandlers<_HDrag>(
+                                  () => _HDrag(
+                                    (p) => _canDrag(p, vertical: true),
+                                  ),
+                                  (t) => t
+                                    ..dragStartBehavior = DragStartBehavior.down
+                                    ..onStart = _dragStart
+                                    ..onUpdate = _dragUpdate
+                                    ..onEnd = _dragEnd
+                                    ..onCancel = _dragEnd,
+                                ),
+                            _VDrag:
+                                GestureRecognizerFactoryWithHandlers<_VDrag>(
+                                  () => _VDrag(
+                                    (p) => _canDrag(p, vertical: false),
+                                  ),
+                                  (t) => t
+                                    ..dragStartBehavior = DragStartBehavior.down
+                                    ..onStart = _dragStart
+                                    ..onUpdate = _dragUpdate
+                                    ..onEnd = _dragEnd
+                                    ..onCancel = _dragEnd,
+                                ),
+                          },
+                          child: Semantics(
+                            label:
+                                'شباك بعرض ${shown.widthMm} وارتفاع ${shown.heightMm} مليمتر، ${shown.columnWidths.length} عمود',
+                            child: CustomPaint(
+                              size: size,
+                              painter: WindowPainter(
+                                shown,
+                                selected: _selected,
+                                flagsOf: _flags,
+                                active: switch (_drag?.boundary ??
+                                    _selectedBoundary) {
+                                  final b? => (b.vertical, b.column, b.index),
+                                  null => null,
+                                },
                               ),
-                          _HDrag: GestureRecognizerFactoryWithHandlers<_HDrag>(
-                            () => _HDrag((p) => _canDrag(p, vertical: true)),
-                            (t) => t
-                              ..dragStartBehavior = DragStartBehavior.down
-                              ..onStart = _dragStart
-                              ..onUpdate = _dragUpdate
-                              ..onEnd = _dragEnd
-                              ..onCancel = _dragEnd,
-                          ),
-                          _VDrag: GestureRecognizerFactoryWithHandlers<_VDrag>(
-                            () => _VDrag((p) => _canDrag(p, vertical: false)),
-                            (t) => t
-                              ..dragStartBehavior = DragStartBehavior.down
-                              ..onStart = _dragStart
-                              ..onUpdate = _dragUpdate
-                              ..onEnd = _dragEnd
-                              ..onCancel = _dragEnd,
-                          ),
-                        },
-                        child: Semantics(
-                          label:
-                              'شباك بعرض ${shown.widthMm} وارتفاع ${shown.heightMm} مليمتر، ${shown.columnWidths.length} عمود',
-                          child: CustomPaint(
-                            size: size,
-                            painter: WindowPainter(
-                              shown,
-                              selected: _selected,
-                              flagsOf: _flags,
-                              active: switch (_drag?.boundary) {
-                                final b? => (b.vertical, b.column, b.index),
-                                null => null,
-                              },
                             ),
                           ),
                         ),
@@ -932,7 +1358,7 @@ class _DesignerPageState extends State<DesignerPage> {
                 const SizedBox(width: 6),
                 const Expanded(
                   child: Text(
-                    'اسحب القاطع لتغيير المقاس · اضغط على أي رقم لكتابته · اضغط على خانة لاختيارها',
+                    'اسحب القاطع أو حدده ثم حرّكه بالأسهم (10 مم) · Ctrl+Z للتراجع وCtrl+Y للإعادة · اضغط على المقاس لكتابته',
                     style: TextStyle(color: Palette.muted, fontSize: 13),
                   ),
                 ),
@@ -963,7 +1389,12 @@ class _DesignerPageState extends State<DesignerPage> {
 
   // --------------------------------------------------------------- controls
 
-  Widget _controls(ResolvedLayout layout) => Column(
+  Widget _controls(ResolvedLayout layout) => FocusTraversalGroup(
+    policy: OrderedTraversalPolicy(),
+    child: _controlsContent(layout),
+  );
+
+  Widget _controlsContent(ResolvedLayout layout) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       _Panel(
@@ -1019,6 +1450,18 @@ class _DesignerPageState extends State<DesignerPage> {
         ),
       ),
       const SizedBox(height: 14),
+      TextField(
+        key: const ValueKey('glass-spec'),
+        controller: _glassSpec,
+        maxLength: 200,
+        decoration: const InputDecoration(
+          labelText: 'نوع الزجاج',
+          hintText: 'مثال: 4-16-4 شفاف',
+          helperText: 'لكل ألواح هذا التصميم — اتركه فارغاً إن لم يُحدد',
+        ),
+        onChanged: (_) => _typed(),
+      ),
+      const SizedBox(height: 14),
       _Panel(
         icon: Icons.dashboard_outlined,
         title: 'التقسيم',
@@ -1037,6 +1480,55 @@ class _DesignerPageState extends State<DesignerPage> {
               ],
             ),
             const SizedBox(height: 14),
+            const Text(
+              'شبكة سريعة',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                color: Palette.muted,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: _quickField(_quickColumns, 'الأعمدة', 'quick-columns'),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _quickField(_quickRows, 'الصفوف', 'quick-rows'),
+                ),
+                const SizedBox(width: 10),
+                FilledButton(
+                  key: const ValueKey('quick-grid'),
+                  onPressed: _applyQuickGrid,
+                  child: const Text('تقسيم'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('mirror'),
+                    onPressed: _mirror,
+                    icon: const Icon(Icons.swap_horiz, size: 18),
+                    label: const Text('عكس يمين/يسار'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('save-template'),
+                    onPressed: _saveTemplate,
+                    icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                    label: const Text('احفظ كقالب'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
             for (final (i, c) in _columns.indexed) ...[
               _columnRow(i, c, layout),
               const SizedBox(height: 8),
@@ -1045,7 +1537,7 @@ class _DesignerPageState extends State<DesignerPage> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: _columns.length < 6 ? _addColumn : null,
+                    onPressed: _columns.length < maxColumns ? _addColumn : null,
                     icon: const Icon(Icons.view_column_outlined, size: 18),
                     label: const Text('إضافة عمود'),
                   ),
@@ -1074,6 +1566,28 @@ class _DesignerPageState extends State<DesignerPage> {
         label: const Text('إعادة الضبط'),
       ),
     ],
+  );
+
+  /// Small whole-number field for the quick grid (C4).
+  Widget _quickField(
+    TextEditingController controller,
+    String label,
+    String id,
+  ) => TextField(
+    key: ValueKey(id),
+    controller: controller,
+    keyboardType: TextInputType.number,
+    textDirection: TextDirection.ltr,
+    textAlign: TextAlign.center,
+    inputFormatters: [
+      quantityInputFormatter,
+      LengthLimitingTextInputFormatter(2),
+    ],
+    decoration: InputDecoration(
+      labelText: label,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+    ),
   );
 
   Widget _columnRow(int i, EditableColumn c, ResolvedLayout layout) {
@@ -1173,7 +1687,7 @@ class _DesignerPageState extends State<DesignerPage> {
                 ),
             ],
             selected: {row.opening},
-            onSelectionChanged: (s) => setState(() => row.opening = s.single),
+            onSelectionChanged: (s) => _edit(() => row.opening = s.single),
           ),
           const SizedBox(height: 12),
           _cellInfo(layout, c, r),
@@ -1205,7 +1719,9 @@ class _DesignerPageState extends State<DesignerPage> {
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: column.rows.length < 4 ? _splitSelected : null,
+                  onPressed: column.rows.length < maxRowsPerColumn
+                      ? _splitSelected
+                      : null,
                   icon: const Icon(Icons.horizontal_split_outlined, size: 18),
                   label: const Text('تقسيم أفقي'),
                 ),
@@ -1328,30 +1844,40 @@ class _DesignerPageState extends State<DesignerPage> {
     String? suffix,
     EditableSpan? span,
     bool isLength = true,
-  }) => TextFormField(
-    key: ValueKey(id),
-    controller: controller,
-    onChanged: (_) => setState(() => span?.entered = true),
-    keyboardType: isLength
-        ? const TextInputType.numberWithOptions(decimal: true, signed: true)
-        : TextInputType.number,
-    textDirection: TextDirection.ltr,
-    textAlign: TextAlign.right,
-    inputFormatters: [
-      isLength ? lengthInputFormatter : quantityInputFormatter,
-      LengthLimitingTextInputFormatter(isLength ? 16 : 5),
-    ],
-    autovalidateMode: AutovalidateMode.onUserInteraction,
-    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-    decoration: InputDecoration(
-      labelText: label,
-      suffixText: suffix ?? unitLabel(),
+  }) => FocusTraversalOrder(
+    order: NumericFocusOrder(switch (id) {
+      'width' => 1,
+      'height' => 2,
+      'quantity' => 3,
+      _ => 10,
+    }),
+    child: TextFormField(
+      key: ValueKey(id),
+      textInputAction: TextInputAction.next,
+      onFieldSubmitted: (_) => FocusScope.of(context).nextFocus(),
+      controller: controller,
+      onChanged: (_) => _typed(span),
+      keyboardType: isLength
+          ? const TextInputType.numberWithOptions(decimal: true, signed: true)
+          : TextInputType.number,
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.right,
+      inputFormatters: [
+        isLength ? lengthInputFormatter : quantityInputFormatter,
+        LengthLimitingTextInputFormatter(isLength ? 16 : 5),
+      ],
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+      decoration: InputDecoration(
+        labelText: label,
+        suffixText: suffix ?? unitLabel(),
+      ),
+      validator: (value) => isLength
+          ? (parseLength(value ?? '') == null
+                ? 'مقاس غير صالح (حتى ${formatLength(maxDimensionMm)} ${unitLabel()})'
+                : null)
+          : (parsePositive(value ?? '', max) == null ? 'من 1 إلى $max' : null),
     ),
-    validator: (value) => isLength
-        ? (parseLength(value ?? '') == null
-              ? 'مقاس غير صالح (حتى ${formatLength(maxDimensionMm)} ${unitLabel()})'
-              : null)
-        : (parsePositive(value ?? '', max) == null ? 'من 1 إلى $max' : null),
   );
 }
 
@@ -1561,13 +2087,3 @@ class _DimensionDialogState extends State<_DimensionDialog> {
     ],
   );
 }
-
-/// Digits (incl. Arabic-Indic), decimal separators, + and - for lengths.
-final lengthInputFormatter = FilteringTextInputFormatter.allow(
-  RegExp(r'[0-9\u0660-\u0669\u06F0-\u06F9.,\u066B+\-]'),
-);
-
-/// Whole numbers only (incl. Arabic-Indic digits).
-final quantityInputFormatter = FilteringTextInputFormatter.allow(
-  RegExp(r'[0-9\u0660-\u0669\u06F0-\u06F9]'),
-);

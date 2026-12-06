@@ -1543,3 +1543,355 @@ Review and real-device run only; no source changed in this step.
   stock, cutting plans and checked cuts + automatic backup first (cancelled,
   nothing restored). Backup card text updated.
 - All findings from the Windows E2E rounds are now closed.
+
+## Claude — D7 glass order list + D6 saw-angle grouping (engine) — 2026-12-06
+
+### D7 glass (new `packages/pvc_engine/lib/src/glass.dart`, exported)
+- `GlassRequest` (width, height, quantity, spec, origin, location, note);
+  `glassRequestsFor(calc, origin:, spec:, note:)` builds them from a grid calc.
+- `glassOrder(requests, {minimumChargeableAreaMm2})` → `GlassOrder` →
+  `GlassOrderGroup` per spec (unspecified '' listed last) → `GlassOrderLine`
+  with identical sizes merged (origins, locations, notes unioned), largest
+  pane first, never rotated (width × height kept: patterned/coated glass).
+- Exact integer mm²: areaMm2PerPane, totalAreaMm2, chargeableAreaMm2 (supplier
+  minimum per pane only when the caller gives it — no default). m² display is
+  the app's job. `hasUnspecified` = order not ready to send.
+- The designer has no glass type yet: spec is caller text (one per design).
+
+### D6 saw angles (`cutting.dart`)
+- `CutRequest` and `CutPlacement` gain optional `startAngleDegrees` /
+  `endAngleDegrees` (null = unknown, never assumed 90). `cutRequestsFor` fills
+  them from the calculation (steel stays null).
+- Inside each bar, pieces with the same `AngleSetting` (exact pair, 45/90 ≠
+  90/45) are now adjacent; starts recomputed. Which pieces share a bar, the
+  remainder and the piece numbers do not change (proved in code, asserted).
+- `angleSettingsFor(cuts)`, `BarPlan.angleSettings`, `CuttingPlan.angleSettings`
+  = number of saw-head settings when cutting in order.
+- Checks: engine 204 passed (+10), app 74 passed, analyze clean on both.
+
+### For Codex (app)
+- Persist the angles: `planJson` / `plansFromJson` should write/read
+  `startAngleDegrees` / `endAngleDegrees` (optional; old saved plans without
+  them must still load). Show the angle per piece on the cut list/bar drawing
+  and the settings count per plan.
+- Glass tab in production: glass spec field per design (stored with the
+  design/order, not in the engine snapshot unless coordinated), list grouped
+  by spec, m² with 2–3 decimals, «غير محدد» warning, optional supplier
+  minimum in workshop settings, PDF/print for the supplier.
+
+
+## Codex — D6 saw angles, D7 glass orders, C14 drawing history — 2026-12-06
+
+### D6
+- apps/pvc_diamond/lib/data/production_repository.dart serializes optional
+  startAngleDegrees/endAngleDegrees; missing/null legacy fields stay unknown.
+  Reads validate integer angles in the engine's 1..180 range, without assuming 90.
+- features/production/production_page.dart shows each pair in the cut list and
+  bar drawing, plus plan.angleSettings (saw settings in execution order).
+  Cached historical plans are displayed as saved, never silently recalculated.
+
+### D7 storage and UI
+- Designer has a per-design glass specification (single line, max 200 characters).
+  Saving design plus glass metadata is one SQLite transaction. Opening loads it;
+  New clears it, and changes participate in dirty tracking. The engine snapshot
+  contract is untouched. Metadata lives in workshop_records as glass:<designId>.
+- ProductionRepository validates this new backup record type. Existing production
+  backup/export/restore includes metadata automatically; old designs/records
+  without it read as unspecified. No database schema change was needed.
+- WorkshopSettings adds optional minimumGlassAreaMm2 and its required source;
+  older settings without either still read. Workshop settings UI accepts m²,
+  including Arabic digits, with exact whole-mm² precision; blank removes minimum.
+  No supplier minimum is invented. Changing glass minimum does not change the
+  cutting-job signature or erase saw check marks.
+- Production glass tab builds glassRequestsFor for current and applied selected
+  saved designs using each design's stored specification, then glassOrder with
+  the optional supplier minimum. Distinct types stay separate, identical sizes
+  merge through the engine. Both actual and billed area are shown at 3 decimals;
+  display rounding works on integer mm², avoiding binary floating-point ties.
+- Unspecified glass is explicitly flagged and PDF/export remains disabled until
+  every pane has a type. Zero-pane lists also cannot be exported.
+- New features/production/glass_order_panel.dart and documents/glass_order_pdf.dart
+  provide PDF preview / save / share / print via the existing Printing integration.
+  Embedded IBM Plex Arabic fonts, width and height columns kept separately,
+  per-type quantities/areas, design origins and supplier-minimum source included.
+  Document is labelled experimental; it is not manufacturing approval.
+
+### C14
+- features/designer/designer_page.dart stores bounded editor history (100 steps),
+  supports Ctrl+Z / Ctrl+Y while drawing has focus, plus visible undo/redo buttons.
+  Presets, structural changes, typed dimensions, opening mode, flags, glass type
+  and units participate; a drag is one history step. Open/New clear history.
+- Clicking a divider selects/highlights it. Arrows move it physically by 10 mm,
+  preserving total dimensions, minimum spans and locks. Input-field arrows keep
+  normal caret behavior; drawing shortcuts do not intercept typing there.
+- Ordered focus traversal ensures Tab moves width -> height -> quantity, then
+  other dimension editors on narrow and wide layouts; keyboard Next also works.
+
+### Tests and visual evidence
+- production_persistence_test.dart: angles/legacy parsing/invalid angles,
+  real SQLite close/reopen retaining angle pairs, glass metadata and optional
+  minimum/source, backup restore, and old settings compatibility.
+- d6_d7_c14_test.dart: grouped glass/charged minimum/unspecified warning and export
+  gating at 390px, supplier minimum save/source/remove using Arabic numerals,
+  glass tab with two saved designs of different types, visible angle pairs,
+  drawing undo/redo/arrows/Tab at 390px and 1440px, exact half-up area formatting,
+  and actual Arabic PDF generation (rejects unspecified glass).
+- windows_findings_ui_test.dart extends the existing durable production workflow
+  to verify integrated glass tab and saw settings summary; designer save flow
+  checks persisted glass metadata. production_screens_test.dart expected diagram
+  label updated to include unknown angles, preserving physical-position checks.
+- Generated build/test-output/glass_order.pdf; rendered with PyMuPDF and inspected
+  the one-page PNG: Arabic readable, embedded regular/bold fonts confirmed, no
+  clipping/overlap, width and height distinct. Generated artifacts stay ignored.
+
+### Limits / review
+- No fresh Windows process, real phone, printer or actual supplier delivery was
+  tested in this increment. Widget layouts and generated PDF are not native proof.
+- No engine source was changed by Codex. Existing Claude D6/D7 engine edits were
+  present before this task and left intact. No commit or push.
+- Next: Claude review the app integration and repeat Windows saved glass types,
+  combined glass orders, PDF save/print, divider selection/shortcuts and restore.
+
+### Final checks
+- dart format lib test: 46 files, 0 changes on the final run.
+- flutter analyze --no-pub: No issues found (4.5s).
+- flutter test --no-pub --concurrency=2: 84 passed (full app suite).
+- Engine dart test: 204 passed; source untouched by Codex.
+- git diff --check: passed; existing LF/CRLF advisories only.
+- Initial focused checks exposed desktop Tab ordering and an overly large test
+  assumption for subset-font PDF size. Ordered traversal fixed the former; the
+  PDF test now verifies embedded FontFile2 instead of arbitrary font byte size.
+  The old diagram test expectation was updated for the added angle text.
+
+## Freebuff — review of D6/D7/C14
+
+Review only plus the two UI fixes below; no commit or push. The owner's
+`Documents\pvc_diamond.sqlite` was not opened; tests used in-memory/temp SQLite.
+
+### Engine diff since f211f85 (all authored by Claude, per the handoff above)
+- `packages/pvc_engine/lib/pvc_engine.dart`: +1 line, exports `src/glass.dart`.
+- `packages/pvc_engine/lib/src/cutting.dart` (+109/-1): optional
+  `startAngleDegrees`/`endAngleDegrees` on `CutRequest`/`CutPlacement` (null =
+  unknown, never 90), `AngleSetting`, `angleSettingsFor`, `_groupByAngle`,
+  `BarPlan.angleSettings`, `CuttingPlan.angleSettings`, angles filled by
+  `cutRequestsFor` (steel stays null).
+- `packages/pvc_engine/test/cutting_test.dart` (+122): angle grouping, exact
+  45/90 vs 90/45 pairs, unknowns separate, validation, unchanged remainders.
+- New `packages/pvc_engine/lib/src/glass.dart` and `test/glass_test.dart`
+  (untracked): `GlassRequest`, `glassRequestsFor`, `glassOrder`, groups by
+  spec, merged sizes largest first, width × height never swapped, integer mm²,
+  optional supplier minimum. No other engine change. This review changed no
+  engine source.
+
+### App batch inspected (Codex)
+- `production_repository.dart` (`planJson`/`plansFromJson`) writes/reads the
+  angle pair only when non-null, accepts legacy plans without both fields and
+  rejects non-integer or out-of-1..180 values.
+- `production_page.dart` builds glass only through
+  `glassOrder([...glassRequestsFor(...)])` with each design's stored spec and
+  the optional workshop minimum; shows `angleSettings`, per-piece angles and
+  «غير محدد».
+- `designer_page.dart` history restores editor text without touching
+  `_savedJson`; arrow keys move only the selected divider within min span and
+  locks; key handling is attached to the drawing focus only.
+- `workshop_settings.dart` + page: optional minimum with required source, no
+  default; `d6_d7_c14_test.dart` covers 390 px layouts.
+
+### Fixed by this review
+- `apps/pvc_diamond/lib/features/production/glass_order_panel.dart:9` and
+  `:76`: added `glassSize()` wrapping «العرض × الارتفاع» in an LTR isolate
+  (U+2066/U+2069). In RTL text the two numbers were reordered exactly like the
+  earlier cut-sheet PDF defect, so the listed size could read height × width.
+- `glass_order_panel.dart:26` and `glass_order_pdf.dart:43`: state explicitly
+  that m² areas are rounded to 3 decimals, half up, from integer mm².
+- `apps/pvc_diamond/test/d6_d7_c14_test.dart:71`: asserts the isolate form and
+  the rounding note; `:289` adds a 390 px test for saved/dirty status across
+  Ctrl+Z / Ctrl+Y, arrow bounds (min 200 mm, total preserved) and Ctrl+Z while
+  a text field has focus.
+
+### Checks (literal)
+- Engine `dart format lib test`: `Formatted 31 files (0 changed)`.
+- Engine `dart analyze`: `No issues found!`
+- Engine `dart test`: `All tests passed!` — 204 tests.
+- Final `dart format --set-exit-if-changed` over both trees:
+  `Formatted 77 files (0 changed)`, exit 0.
+- App `flutter analyze --no-pub`: `No issues found! (ran in 5.1s)`
+- App `flutter test --no-pub`: `All tests passed!` — 85 tests.
+- `flutter build windows --release --no-pub`: `√ Built
+  build\windows\x64\runner\Release\pvc_diamond.exe` (73.4s).
+
+### Not verified
+- No real Windows run, phone/tablet or printer; the build was compiled only.
+- The RTL size fix is asserted structurally (isolate string and its presence),
+  not by visual inspection of a rendered RTL screen.
+- Glass type/minimum persistence and backup restore were exercised by existing
+  automated SQLite tests, not by clicking restore in the app.
+- No generated PDF was visually inspected in this review.
+- No commit, push or owner-database migration.
+
+## Claude review + Windows check of D6/D7/C14 (after Freebuff) — 2026-12-07
+- Engine diff since f211f85 is only Claude's D6/D7. App 85 passed (re-run),
+  release build ok.
+- Windows: arrows move the selected mullion 10 mm per press; Ctrl+Z back to
+  the saved state shows «محفوظ», Ctrl+Y redoes; glass type saved with the
+  design; glass tab lists «444 × 1302» (width first, not flipped), m² to 3
+  decimals, totals; new plans show 45° / 45° and «ضبط المنشار 1 مرة».
+- Minor (open): an unstarted plan saved before angles existed shows
+  «غير محدد / غير محدد» on every piece. Rebuild unstarted, unconfirmed plans
+  that have no angles (resetUnstartedJob), or hide the label for them.
+- Not checked: glass PDF print, phone.
+
+## Freebuff — legacy angleless plans and glass PDF text test (2026-12-06)
+
+- `data/production_repository.dart`: `planPredatesAngles(job)` (no cut carries
+  either angle) and `rebuildUnstartedAnglelessJob(job, plans)`, which rewrites
+  the stored payload from the current calculation only when the plan is
+  unconfirmed and has no checks. `production_page.dart` calls it after
+  `ensureJob`, so a plan saved before angles existed shows the real saw setup
+  (e.g. 45° / 45°, one setting) instead of «غير محدد / غير محدد».
+- Plans already started (any cut checked) or confirmed are never rewritten.
+  For them `showAngles` hides the angle text in the cut list and bar diagram,
+  so history does not claim unknown angles it never recorded.
+- `documents/glass_order_pdf.dart`: the two separate size columns are now one
+  «المقاس مم (العرض × الارتفاع)» column written width first and laid out LTR
+  (`directionFor`), so RTL cannot swap 1002 × 1302. Strings and totals unchanged.
+- New `test/pdf_text.dart` (test-only): reads dart_pdf output (plain objects,
+  Flate content stream, Type0 ToUnicode CMaps), reverses the visual RTL runs and
+  maps Arabic presentation forms back to letters, so extracted text can be
+  asserted as typed.
+- `test/d6_d7_c14_test.dart` now checks the extracted glass PDF: `1002×1302`
+  present and `1302×1002` absent, `273×944`, specs `4-16-4`/`شفاف`/`ملون`,
+  per-type and order totals `2.609`, `1.500`, `0.773`, `3.382`, `4.109`,
+  `5 لوح`, joined Arabic words (العرض، الارتفاع، المقاسات، قائمة، شروط، المصنع),
+  no U+FFFD and no «غير محدد». It also covers the rebuild (rebuilt when
+  unstarted and angle-less; untouched when checked or confirmed) and
+  `BarDiagram(showAngles: false)`.
+- Checks (literal): app `dart format --set-exit-if-changed lib test` →
+  `Formatted 47 files (0 changed)`, exit 0; `flutter analyze --no-pub` →
+  `No issues found! (ran in 4.6s)`; `flutter test --no-pub` →
+  `All tests passed!` — 86 tests. Engine untouched: `dart analyze` →
+  `No issues found!`; `dart test` → `All tests passed!` — 204 tests.
+  `git diff --check` exit 0 (LF/CRLF advisories only).
+- Not verified: the new glass PDF was not rendered or viewed; no real Windows
+  run, phone or printer; the owner's database was not opened. No commit or push.
+
+## Claude review + Windows check of Freebuff's follow-up — 2026-12-07
+- Code: rebuild is guarded (unconfirmed, no ticks, no angles; re-checked in
+  the transaction). App analyze clean, 86 passed (re-run), release build ok.
+- Windows: «طلبية ب» old unstarted plan now shows 45° / 45° (rebuilt);
+  glass PDF preview: Arabic intact, single size column «444 × 1302» (width
+  first), areas and totals correct. Batch D6/D7/C14 closed.
+- Cosmetic only: PDF writes «م2» (no superscript). Print to paper not tested.
+
+## Freebuff — C4/C15/C13 (2026-12-06)
+
+### Implemented
+- **C4 quick grid** (`design_state.dart`, `designer_page.dart`): the «التقسيم»
+  panel now has «شبكة سريعة» — column count and row count fields plus one
+  «تقسيم» button. `equalSplit(total, count)` returns `total ~/ count` for every
+  part except the last, which takes the mm remainder, so the parts always sum
+  to the outer size. Limits are the editor's existing ones: 1–6 columns,
+  1–4 rows, and no part below `minSpanMm` (200 mm); anything else is refused
+  with an Arabic message naming the reason. Openings are kept by position where
+  the old grid had that cell and default to `hingedRight` for new cells. One
+  `_edit` = one history step, so one Ctrl+Z restores the previous split.
+- **C15 mirror** (`design_state.dart`, `designer_page.dart`): «عكس يمين/يسار»
+  mirrors the resolved layout — `columnWidths`/`rowHeights` reversed and
+  `mirrorLayout` swaps `hingedRight`↔`hingedLeft` per cell; `fixed` and `tilt`
+  are untouched. The editor rebuilds its columns from resolved mm values and
+  keeps each column's/row's `entered` and `locked` flags, so no value is lost
+  and the mirror does not depend on stale controller text. Mirroring twice
+  reproduces the original `gridDesignToJson` output exactly (tested), and the
+  calculation is unchanged: `pieces` and `glass` JSON before/after are equal
+  (tested). One `_edit` = one history step.
+- **C13 templates** (`template_repository.dart`, `templates_page.dart`,
+  `designer_page.dart`, `database.dart`, `backup_service.dart`): new drift
+  table `layout_templates` (id, name, layoutJson, createdAt, updatedAt).
+  «احفظ كقالب» in the split panel asks for a name and stores the split only:
+  column/row proportions, openings and the size it was saved at — no customer,
+  no quantity, no system, no formulas.
+  The templates page (app bar icon and phone menu) lists them with
+  «تطبيق على تصميم جديد», «تغيير الاسم» and «حذف» (with confirmation).
+  Applying asks for width/height and re-splits by the original proportions with
+  `layoutAt`: each part is `total * part / source` rounded, the last part takes
+  the rest, so the sums equal the new size exactly; a part below 200 mm is
+  refused in Arabic. Applying happens on the system active at that moment; if
+  the template contains an opening that system does not support, the apply is
+  refused with a message naming the opening and the system, and nothing is
+  substituted.
+- **Migration**: `schemaVersion` 3 → 4, `onUpgrade` creates `layout_templates`
+  for `from < 4` (and `onCreate` creates it with the rest). `database.g.dart`
+  was regenerated with `dart run build_runner build`.
+- **Backup**: `backupFormatVersion` 3 → 4, the file now carries `templates`.
+  Restore validates every template row through `DesignTemplate.fromJson`
+  before touching the database and replaces templates in the same transaction.
+  Files of version 1, 2 and 3 still restore (the decoder now accepts the whole
+  1..4 range); a version < 4 file leaves the stored templates alone instead of
+  deleting them. The restore confirmation and the backup description in
+  «المحفوظات» now mention the templates.
+
+### Design decisions taken (simplest option chosen)
+- Quick grid and mirror are inline buttons in the existing «التقسيم» panel, not
+  dialogs; both start from the current outer width/height.
+- Mirror uses the resolved layout (real mm) instead of reversing the text
+  controllers, because the last column/row is an automatic remainder whose
+  controller text is stale.
+- Template proportions are stored as the saved integer mm (not fractions), so a
+  template round-trips without floating point and the JSON stays readable.
+- The template name is stored both in its column and inside `layoutJson`;
+  `rename` rewrites both, and backup restore rejects rows where they differ.
+- A template fit that would produce a span under 200 mm is rejected rather than
+  scaled; applying a template always creates a new unsaved design.
+
+### Files
+- `apps/pvc_diamond/lib/data/database.dart`, `database.g.dart`
+- `apps/pvc_diamond/lib/data/template_repository.dart` (new)
+- `apps/pvc_diamond/lib/data/backup_service.dart`
+- `apps/pvc_diamond/lib/features/designer/design_state.dart`
+- `apps/pvc_diamond/lib/features/designer/designer_page.dart`
+- `apps/pvc_diamond/lib/features/designer/templates_page.dart` (new)
+- `apps/pvc_diamond/lib/features/library/saved_designs_page.dart`
+- `apps/pvc_diamond/test/c4_c15_c13_test.dart` (new)
+- `packages/pvc_engine` unchanged in this batch.
+
+### Tests added (`test/c4_c15_c13_test.dart`)
+- `equalSplit` remainder and lower bound.
+- Mirror: hands swapped, `fixed`/`tilt` kept, JSON identical after two mirrors,
+  and cut/glass JSON unchanged.
+- Template: JSON round-trip, proportions at 1000×1200 / 1001×1201 / 2400×3000
+  with exact sums, and rejection below 200 mm.
+- Migration 3 → 4 on a file database with a saved design, catalogue and stock:
+  all unchanged, templates usable afterwards.
+- Backup v4 contains templates and restores them; a version 3 file still
+  restores designs and leaves templates untouched.
+- 390 px widget tests: quick grid + Ctrl+Z (one step, saved status returns),
+  mirror twice returning «محفوظ», mirror + Ctrl+Z; save-template dialog and the
+  templates list; templates page apply dialog returning a new size; a template
+  with tilt refused on a no-tilt system with the reason and nothing applied.
+
+### Checks (literal)
+- `dart format --set-exit-if-changed lib test` → `Formatted 50 files (0 changed)`, exit 0.
+- `flutter analyze --no-pub` → `No issues found! (ran in 5.3s)`.
+- `flutter test --no-pub` → `All tests passed!` — 97 tests.
+- `flutter build windows --release --no-pub` → `√ Built
+  build\windows\x64\runner\Release\pvc_diamond.exe` (59.8s).
+
+### Not verified
+- No real Windows run, phone/tablet or printer; no visual inspection of the new
+  panel, the mirror button or the templates page beyond the 390 px widget tests.
+- The migration was exercised on temporary SQLite files, not on the owner's
+  database (`Documents\pvc_diamond.sqlite`, never opened).
+- Backup round-trip is automated only; no restore was clicked in the app.
+- No commit or push.
+
+## Claude review of Freebuff C4/C15/C13 — 2026-12-07
+- Code: schema 3→4 only adds `layout_templates` (m.createTable); backup v4
+  adds templates, v1–3 still restore. Analyze clean, app 97 passed (re-run),
+  release build ok.
+- Windows, owner DB (copied first): migration ran, user_version 4,
+  layout_templates present; 3 designs, 3 offcuts, 2 cut jobs untouched.
+  Designer shows «شبكة سريعة», «عكس يمين/يسار», «احفظ كقالب» and a
+  templates icon.
+- NOT clicked through on Windows (other apps kept stealing window focus from
+  the automation): quick grid, mirror, save/apply template. Covered by the
+  11 automated tests only; owner to try by hand.

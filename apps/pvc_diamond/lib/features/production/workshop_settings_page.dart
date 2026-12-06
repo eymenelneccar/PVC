@@ -1,4 +1,5 @@
 import '../../widgets/decimal_amount.dart';
+import '../designer/design_state.dart' show normalizeDigits;
 import '../../data/production_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:pvc_engine/pvc_engine.dart';
@@ -26,6 +27,8 @@ class _WorkshopSettingsPageState extends State<WorkshopSettingsPage> {
     );
     if (result == null || !mounted) return;
     final next = WorkshopSettings(
+      minimumGlassAreaMm2: settings.minimumGlassAreaMm2,
+      minimumGlassAreaSource: settings.minimumGlassAreaSource,
       saws: {...settings.saws},
       conversions: {...settings.conversions},
     );
@@ -38,6 +41,102 @@ class _WorkshopSettingsPageState extends State<WorkshopSettingsPage> {
       if (repo == null) throw StateError('Persistent repository required');
       await repo.saveSettings(next);
       if (mounted) setState(() => settings = next);
+    } catch (_) {
+      if (mounted) setState(() => error = 'تعذّر حفظ إعدادات الورشة.');
+    }
+  }
+
+  Future<void> editGlassMinimum() async {
+    final value = TextEditingController(
+      text: settings.minimumGlassAreaMm2 == null
+          ? ''
+          : (settings.minimumGlassAreaMm2! / 1000000).toString(),
+    );
+    final source = TextEditingController(text: settings.minimumGlassAreaSource);
+    String? problem;
+    final route = DialogRoute<WorkshopSettings>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: const Text('حد مساحة الزجاج عند المصنع'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  key: const ValueKey('glass-minimum-area'),
+                  controller: value,
+                  decoration: const InputDecoration(
+                    labelText: 'الحد الأدنى للوح بالمتر المربع',
+                    helperText: 'اختياري — اتركه فارغاً لإلغاء الحد',
+                  ),
+                ),
+                TextField(
+                  key: const ValueKey('glass-minimum-source'),
+                  controller: source,
+                  decoration: const InputDecoration(
+                    labelText: 'المصدر: اسم المصنع أو قائمة شروطه',
+                  ),
+                ),
+                if (problem != null) Text(problem!),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final text = normalizeDigits(
+                  value.text,
+                ).trim().replaceAll('٫', '.').replaceAll('،', '.');
+                final area = text.isEmpty ? null : double.tryParse(text);
+                if (text.isNotEmpty &&
+                    (area == null ||
+                        !area.isFinite ||
+                        area * 1000000 < 1 ||
+                        area > 100 ||
+                        (area * 1000000 - (area * 1000000).round()).abs() >
+                            0.000001 ||
+                        source.text.trim().isEmpty)) {
+                  refresh(
+                    () => problem = 'أدخل مساحة موجبة حتى 100 م² مع مصدرها.',
+                  );
+                  return;
+                }
+                Navigator.pop(
+                  context,
+                  WorkshopSettings(
+                    saws: settings.saws,
+                    conversions: settings.conversions,
+                    minimumGlassAreaMm2: area == null
+                        ? null
+                        : (area * 1000000).round(),
+                    minimumGlassAreaSource: area == null
+                        ? ''
+                        : source.text.trim(),
+                  ),
+                );
+              },
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final result = await Navigator.of(context).push(route);
+    route.completed.then((_) {
+      value.dispose();
+      source.dispose();
+    });
+    if (result == null || !mounted) return;
+    try {
+      final repo = widget.repository;
+      if (repo == null) throw StateError('Persistent repository required');
+      await repo.saveSettings(result);
+      if (mounted) setState(() => settings = result);
     } catch (_) {
       if (mounted) setState(() => error = 'تعذّر حفظ إعدادات الورشة.');
     }
@@ -65,6 +164,15 @@ class _WorkshopSettingsPageState extends State<WorkshopSettingsPage> {
               child: const Text('تحويل شراء'),
             ),
           ],
+        ),
+        ListTile(
+          title: const Text('الحد الأدنى لمساحة لوح الزجاج'),
+          subtitle: Text(
+            settings.minimumGlassAreaMm2 == null
+                ? 'غير محدد — تُحسب المساحة الفعلية فقط'
+                : '${(settings.minimumGlassAreaMm2! / 1000000).toStringAsFixed(3)} م² · ${settings.minimumGlassAreaSource}',
+          ),
+          onTap: editGlassMinimum,
         ),
         for (final s in settings.saws.values)
           ListTile(

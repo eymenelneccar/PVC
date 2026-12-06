@@ -306,6 +306,128 @@ void main() {
       // 1206, 1506 (x2 each) and 606 (x4) = 7848 mm + kerf -> 2 bars.
       expect(frame.newBars, 2);
       expect(frame.provablyMinimal, isTrue);
+      // D6: angles from the calculation reach every placement.
+      for (final bar in frame.bars) {
+        for (final c in bar.cuts) {
+          expect(c.angleSetting, (45, 45));
+        }
+      }
+      expect(frame.angleSettings, 1);
+    });
+  });
+
+  group('saw angles (D6)', () {
+    CutRequest angled(int length, int? a, int? b) => CutRequest(
+      materialCode: 'F-TEST',
+      lengthMm: length,
+      quantity: 1,
+      label: 'قطعة $length',
+      startAngleDegrees: a,
+      endAngleDegrees: b,
+    );
+
+    test('pieces with the same angles are cut together inside a bar', () {
+      final setup = _setup();
+      final plan = planCutting(
+        requests: [
+          angled(2000, 45, 45),
+          angled(1500, 90, 90),
+          angled(1000, 45, 45),
+          angled(800, 90, 90),
+        ],
+        setup: setup,
+      );
+      _assertValid(plan, setup);
+      final bar = plan.bars.single;
+      expect([for (final c in bar.cuts) c.lengthMm], [2000, 1000, 1500, 800]);
+      expect(bar.angleSettings, 2, reason: 'longest-first alone needs 4');
+      // Same pieces without angles: identical remainder.
+      final plain = planCutting(
+        requests: [_req(2000, 1), _req(1500, 1), _req(1000, 1), _req(800, 1)],
+        setup: setup,
+      );
+      expect(bar.remainderMicrometres, plain.bars.single.remainderMicrometres);
+      // Piece numbers are kept (they are printed on the bar drawing).
+      expect([for (final c in bar.cuts) c.number], [1, 3, 2, 4]);
+    });
+
+    test(
+      'a piece that ends at the bar end can move without changing waste',
+      () {
+        final setup = _setup();
+        // 6490 usable: 3000 + 2000 + 1483 + 2 kerf leaves 0.6 mm (< kerf).
+        final plan = planCutting(
+          requests: [
+            angled(3000, 45, 45),
+            angled(2000, 90, 90),
+            angled(1483, 45, 45),
+          ],
+          setup: setup,
+        );
+        _assertValid(plan, setup);
+        final bar = plan.bars.single;
+        expect([for (final c in bar.cuts) c.lengthMm], [3000, 1483, 2000]);
+        expect(bar.remainderMicrometres, 0);
+        expect(bar.remainderKind, RemainderKind.none);
+      },
+    );
+
+    test('unknown angles are a separate setting, never taken as 90', () {
+      final setup = _setup();
+      final plan = planCutting(
+        requests: [
+          angled(2000, 90, 90),
+          angled(1500, null, null),
+          angled(1000, 90, 90),
+        ],
+        setup: setup,
+      );
+      _assertValid(plan, setup);
+      final cuts = plan.bars.single.cuts;
+      expect(
+        [for (final c in cuts) c.angleSetting],
+        [(90, 90), (90, 90), (null, null)],
+      );
+      expect(plan.angleSettings, 2);
+    });
+
+    test('angles are exact pairs: 45/90 is not 90/45', () {
+      expect(
+        angleSettingsFor([
+          const CutPlacement(
+            number: 1,
+            label: 'a',
+            origin: '',
+            lengthMm: 10,
+            startMicrometres: 0,
+            startAngleDegrees: 45,
+            endAngleDegrees: 90,
+          ),
+          const CutPlacement(
+            number: 2,
+            label: 'b',
+            origin: '',
+            lengthMm: 10,
+            startMicrometres: 13200,
+            startAngleDegrees: 90,
+            endAngleDegrees: 45,
+          ),
+        ]),
+        2,
+      );
+      expect(angleSettingsFor(const []), 0);
+    });
+
+    test('plans without angles are unchanged', () {
+      final setup = _setup();
+      final plan = planCutting(requests: [_req(1506, 4)], setup: setup);
+      expect(plan.angleSettings, 1);
+      expect(plan.bars.single.cuts[1].startMicrometres, 1509200);
+    });
+
+    test('angle validation', () {
+      expect(() => angled(100, 0, 90), throwsArgumentError);
+      expect(() => angled(100, 45, 181), throwsArgumentError);
     });
   });
 

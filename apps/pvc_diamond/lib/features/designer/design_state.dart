@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
@@ -20,6 +21,10 @@ String openingShortLabel(OpeningMode mode) => switch (mode) {
 
 /// Smallest span the editor lets a drag or distribution produce.
 const minSpanMm = 200;
+
+/// Largest grid the editor builds (same limits as the per-column buttons).
+const maxColumns = 6;
+const maxRowsPerColumn = 4;
 
 /// Drag positions snap to this step.
 const snapStepMm = 10;
@@ -156,6 +161,42 @@ bool moveBoundary(List<EditableSpan> spans, int i, int a, int pairTotal) {
   return true;
 }
 
+/// Splits [total] into [count] equal parts; the remainder (0..count-1 mm)
+/// goes to the LAST part, so the parts always sum to [total] exactly.
+/// Returns null when a part would be below [minSpanMm].
+List<int>? equalSplit(int total, int count) {
+  if (count < 1) return null;
+  final each = total ~/ count;
+  if (each < minSpanMm) return null;
+  return [for (var i = 0; i < count - 1; i++) each, total - each * (count - 1)];
+}
+
+/// The opposite hand of [mode]. Fixed and tilt panes are not handed, so they
+/// stay exactly as they are.
+OpeningMode mirrorOpening(OpeningMode mode) => switch (mode) {
+  OpeningMode.hingedRight => OpeningMode.hingedLeft,
+  OpeningMode.hingedLeft => OpeningMode.hingedRight,
+  OpeningMode.fixed => OpeningMode.fixed,
+  OpeningMode.tilt => OpeningMode.tilt,
+};
+
+/// Mirrors a resolved layout left↔right: the columns trade places and every
+/// cell swaps its hand. Sizes stay attached to their position from the left,
+/// so no cut length or glass size changes, and mirroring twice returns the
+/// original design exactly.
+ResolvedLayout mirrorLayout(ResolvedLayout layout) => ResolvedLayout(
+  widthMm: layout.widthMm,
+  heightMm: layout.heightMm,
+  quantity: layout.quantity,
+  columnWidths: layout.columnWidths.reversed.toList(),
+  rowHeights: layout.rowHeights.reversed.toList(),
+  openings: [
+    for (final c in layout.openings.reversed)
+      [for (final o in c) mirrorOpening(o)],
+  ],
+  error: layout.error,
+);
+
 /// A named starting layout. Fractions are of the outer size.
 class LayoutPreset {
   const LayoutPreset(this.label, this.columns);
@@ -291,6 +332,16 @@ String formatLength(int mm, [LengthUnit? unit]) {
   final rest = (mm % u.factor).abs();
   return rest == 0 ? '$whole' : '$whole.$rest';
 }
+
+/// Digits (incl. Arabic-Indic), decimal separators, + and - for lengths.
+final lengthInputFormatter = FilteringTextInputFormatter.allow(
+  RegExp(r'[0-9\u0660-\u0669\u06F0-\u06F9.,\u066B+\-]'),
+);
+
+/// Whole numbers only (incl. Arabic-Indic digits).
+final quantityInputFormatter = FilteringTextInputFormatter.allow(
+  RegExp(r'[0-9\u0660-\u0669\u06F0-\u06F9]'),
+);
 
 /// Positive whole number (quantities). Accepts Arabic digits.
 int? parsePositive(String text, int max) {

@@ -21,7 +21,18 @@ class SavedDesigns extends Table {
   DateTimeColumn get updatedAt => dateTime()();
 }
 
-@DriftDatabase(tables: [SavedDesigns])
+/// A saved split (C13). [layoutJson] holds the proportions and openings of
+/// one design: no system, no customer and no quantity. Applied on whichever
+/// system is active when the template is used.
+class LayoutTemplates extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text().withLength(min: 1, max: 120)();
+  TextColumn get layoutJson => text()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+}
+
+@DriftDatabase(tables: [SavedDesigns, LayoutTemplates])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
@@ -31,7 +42,7 @@ class AppDatabase extends _$AppDatabase {
 
   /// Bump with a written migration step for every schema change.
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -43,7 +54,7 @@ class AppDatabase extends _$AppDatabase {
       await _createProductionTables();
     },
     onUpgrade: (m, from, to) async {
-      if (from < 1 || to > 3 || from >= to) {
+      if (from < 1 || to > 4 || from >= to) {
         throw UnsupportedError('No migration from schema $from to $to.');
       }
       if (from < 2 && to >= 2) {
@@ -52,6 +63,7 @@ class AppDatabase extends _$AppDatabase {
         );
       }
       if (from < 3 && to >= 3) await _createProductionTables();
+      if (from < 4 && to >= 4) await m.createTable(layoutTemplates);
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');

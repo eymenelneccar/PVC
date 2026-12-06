@@ -1,4 +1,4 @@
-/// Cutting optimiser (roadmap D3; plan PDF #71–#75, #64).
+/// Cutting optimiser (roadmap D3, D6; plan PDF #71–#75, #64, #65).
 ///
 /// Deterministic best-fit-decreasing on straight (tip-to-tip) cut lengths:
 /// - every piece consumes its length plus one kerf, except a piece that
@@ -8,6 +8,8 @@
 ///   new bar is opened (#72);
 /// - each bar's remainder is a kept offcut (>= the saw's minimum) or waste.
 /// Mitre nesting is not used, so plans are conservative.
+/// Within each bar, pieces needing the same saw-head angles are cut one
+/// after another (D6), without changing which pieces share a bar.
 library;
 
 import 'calculation.dart';
@@ -24,8 +26,12 @@ final class CutRequest {
     required this.label,
     this.colour = '',
     this.origin = '',
+    this.startAngleDegrees,
+    this.endAngleDegrees,
   }) {
     if (materialCode.trim().isEmpty) throw ArgumentError('materialCode');
+    _checkAngle(startAngleDegrees, 'startAngleDegrees');
+    _checkAngle(endAngleDegrees, 'endAngleDegrees');
     if (lengthMm <= 0 || lengthMm > 20000) {
       throw ArgumentError.value(lengthMm, 'lengthMm');
     }
@@ -43,7 +49,21 @@ final class CutRequest {
 
   /// Which order/design it belongs to (for lists over several orders, #64).
   final String origin;
+
+  /// Saw angles at each end (degrees, from the calculation). `null` means
+  /// unknown (e.g. steel): such pieces are never assumed to be 90°.
+  final int? startAngleDegrees;
+  final int? endAngleDegrees;
 }
+
+void _checkAngle(int? a, String name) {
+  if (a != null && (a <= 0 || a > 180)) throw ArgumentError.value(a, name);
+}
+
+/// The saw-head setting a piece needs: both end angles, as calculated.
+/// Two pieces need the same setting only if both angles match exactly in
+/// order (a piece is never assumed to be reversible).
+typedef AngleSetting = (int?, int?);
 
 /// A reusable offcut already in stock.
 final class StockOffcut {
@@ -78,6 +98,8 @@ final class CutPlacement {
     required this.origin,
     required this.lengthMm,
     required this.startMicrometres,
+    this.startAngleDegrees,
+    this.endAngleDegrees,
   });
 
   /// 1-based piece number within the plan (printed on the bar drawing, #73).
@@ -89,6 +111,26 @@ final class CutPlacement {
   /// Where the piece starts, measured from the bar's start (after the trim
   /// on new bars), in micrometres because kerf is fractional.
   final int startMicrometres;
+
+  /// Saw angles carried from the request (`null` = unknown).
+  final int? startAngleDegrees;
+  final int? endAngleDegrees;
+
+  AngleSetting get angleSetting => (startAngleDegrees, endAngleDegrees);
+}
+
+/// Number of saw-head settings needed to cut [cuts] in order: 1 for the
+/// first piece plus 1 for every change of [AngleSetting] (roadmap D6, #65).
+int angleSettingsFor(Iterable<CutPlacement> cuts) {
+  var count = 0;
+  AngleSetting? last;
+  var first = true;
+  for (final c in cuts) {
+    if (first || c.angleSetting != last) count++;
+    first = false;
+    last = c.angleSetting;
+  }
+  return count;
 }
 
 enum BarSource { newBar, offcut }
@@ -123,6 +165,9 @@ final class BarPlan {
 
   /// Whole millimetres of the remainder (what can be measured and kept).
   int get remainderMm => remainderMicrometres ~/ 1000;
+
+  /// Saw-head settings needed for this bar (see [angleSettingsFor]).
+  int get angleSettings => angleSettingsFor(cuts);
 }
 
 final class CuttingPlan {
@@ -168,6 +213,11 @@ final class CuttingPlan {
     return s + b.lengthMm * 1000 - used - kept;
   });
 
+  /// Saw-head settings for the whole plan, cutting bar after bar in order
+  /// (a change between the last piece of one bar and the first of the next
+  /// counts too).
+  int get angleSettings => angleSettingsFor([for (final b in bars) ...b.cuts]);
+
   /// Piece length / material consumed (bars and offcuts), 0..1.
   double get efficiency {
     final total = bars.fold(0, (s, b) => s + b.lengthMm);
@@ -185,6 +235,55 @@ final class _Bin {
   int remaining;
   int cursor = 0;
   final cuts = <CutPlacement>[];
+}
+
+/// Reorders a filled bin so pieces needing the same [AngleSetting] are
+/// adjacent (groups in order of first appearance, pieces stable within a
+/// group), then recomputes start positions. Which pieces share the bar does
+/// not change, and neither does the remainder: every piece but the last
+/// consumes its length plus one kerf, and the last one takes the rest when
+/// that is below one kerf, whatever the order.
+void _groupByAngle(_Bin b, int kerf) {
+  final order = <AngleSetting>[];
+  final groups = <AngleSetting, List<CutPlacement>>{};
+  for (final c in b.cuts) {
+    groups
+        .putIfAbsent(c.angleSetting, () {
+          order.add(c.angleSetting);
+          return [];
+        })
+        .add(c);
+  }
+  if (order.length < 2) return;
+  var remaining = (b.lengthMm - b.trimMm) * 1000;
+  var cursor = 0;
+  final out = <CutPlacement>[];
+  for (final key in order) {
+    for (final c in groups[key]!) {
+      final len = c.lengthMm * 1000;
+      final rest = remaining - len;
+      final used = len + (rest < kerf ? rest : kerf);
+      out.add(
+        CutPlacement(
+          number: c.number,
+          label: c.label,
+          origin: c.origin,
+          lengthMm: c.lengthMm,
+          startMicrometres: cursor,
+          startAngleDegrees: c.startAngleDegrees,
+          endAngleDegrees: c.endAngleDegrees,
+        ),
+      );
+      cursor += used;
+      remaining -= used;
+    }
+  }
+  if (remaining != b.remaining) {
+    throw StateError('Angle grouping changed the remainder');
+  }
+  b.cuts
+    ..clear()
+    ..addAll(out);
 }
 
 /// Plans one material/colour. [requests] must all share [materialCode] and
@@ -273,10 +372,16 @@ CuttingPlan planCutting({
         origin: piece.origin,
         lengthMm: piece.lengthMm,
         startMicrometres: best.cursor,
+        startAngleDegrees: piece.startAngleDegrees,
+        endAngleDegrees: piece.endAngleDegrees,
       ),
     );
     best.cursor += used;
     best.remaining -= used;
+  }
+
+  for (final b in bins) {
+    _groupByAngle(b, kerf);
   }
 
   final minKeep = saw.minReusableOffcutMm;
@@ -402,6 +507,8 @@ List<CutRequest> cutRequestsFor(
         quantity: p.totalQuantity,
         label: _pieceLabel(p),
         origin: origin,
+        startAngleDegrees: p.startAngleDegrees,
+        endAngleDegrees: p.endAngleDegrees,
       ),
   for (final s in materials.steel)
     CutRequest(
