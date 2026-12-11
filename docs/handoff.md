@@ -2810,3 +2810,172 @@ synthetic facade picture made in the test, not a real house photo.
 - Old backups (before 11) cannot be restored on a device that has
   appointments; the owner has to delete the appointments first or use a
   newer backup.
+
+## Claude (Claude Code) — gaps and control (AGENT-016) — 2026-12-11
+
+Branch `agent/gaps-control`, made from `agent/preview-appointments`
+(d228c7f). One commit per part, pushed, **not merged**:
+
+| Part | Commit | What |
+|---|---|---|
+| 1 | 1ae0480 | pick materials from the catalogue |
+| 2 | ffbe835 | cancel a purchase invoice |
+| 3 | 099e884 | planned vs actual per order, CSV exports |
+| 4 | f3b66ad | worker mode |
+
+`packages/pvc_engine` and `lib/features/designer/` are untouched
+(`git diff d228c7f -- packages/pvc_engine apps/pvc_diamond/lib/features/designer`
+is empty). The layout model is untouched. No new package.
+
+### Part 1 — material picker
+- `lib/data/material_catalogue.dart` (new): `materialChoices(db)` merges
+  catalogue profiles (unit م), system steel rules (م), accessory rules (their
+  own unit), price-list items (profiles م; glass and other items with their
+  unit; colours from the price colour), unit conversions and the codes the
+  stock ledger already has (with their colours). One line per code+colour;
+  unit priority ledger > conversion > catalogue. `searchMaterials` matches
+  every typed word in code, Arabic name or colour.
+- `lib/features/stock/material_picker.dart` (new): `MaterialCodeField` (typing
+  stays possible; a search button opens `MaterialPickerDialog`; under the
+  field the Arabic name, or «مادة غير موجودة في الكتالوج» for an unknown
+  code) and `confirmUnknownMaterials` (before saving: «رجوع» or «متابعة»).
+- `stock_pages.dart`: purchase lines, the stocktake and the minimum dialogs
+  use the field. The stock page menu now has «جرد مادة» (owner PIN) and
+  «حد أدنى لمادة» for items that have no movement yet (`PickedItemDialog`;
+  unit fixed by the ledger when the item has movements, otherwise suggested
+  from the catalogue).
+- Glass has no code in the catalogue itself: it appears in the picker only
+  through the imported price list (and conversions). Noted, not invented.
+
+### Part 2 — cancel a purchase invoice
+- `stock_repository.dart`: `cancelInvoice(id, reason)` appends one exact
+  reversal (`rev-<movement>`) per receipt line with the note «إلغاء فاتورة
+  <number> من <supplier>: <reason>», and a row in the new table
+  `purchase_invoice_cancellations (invoice_id PK, reason, cancelled_at)`.
+  Nothing is deleted. Reason required (≤500). Twice → «الفاتورة ملغاة
+  مسبقاً.». Refused when a reversal would make a balance negative, naming
+  each item: «لا يمكن إلغاء الفاتورة لأن بعض بضاعتها استُعملت: F · أبيض:
+  الرصيد …، الفاتورة …» and «إذا كان الرصيد خاطئاً صحّحه بالجرد أولاً.».
+- Schema 11 (only adds the table; `onUpgrade` `from < 11`). Backup format
+  12 adds `stock.cancellations`; strict: unknown keys, unknown invoice,
+  duplicate, empty reason, a reversed receipt without a cancellation or the
+  reverse → refused, nothing changes. Files 11 and older restore without
+  the key; an 11 file that carries it is refused.
+- UI: stock menu «فواتير الشراء» → `PurchaseInvoicesPage` (title crossed
+  out and «ملغاة <day>: <reason>» when cancelled); «إلغاء الفاتورة» asks the
+  owner PIN, then the reason (`CancelInvoiceDialog`). The item history shows
+  the purchase crossed out and «عكس · -20 قطعة».
+- Five older tests that fake an old backup by changing only `version` now
+  also drop `stock.cancellations` (one line each, commented «added in 12»);
+  one `schemaVersion == 10` literal became `>= 10`.
+
+### Part 3 — planned vs actual, exports
+- `lib/data/order_control.dart` (new), `order_control_section.dart` (new,
+  on the order page under the payments): owner only (PIN, like expenses
+  and profit), and absent in worker mode.
+  - Planned: total and cost lines of the **latest** order quote; bars per
+    profile and colour = new bars × bar length of the **confirmed** cut
+    plans whose signature design ids are all in this order.
+  - Actual: net ledger quantity of `cut-job:<id>` rows of those plans (so a
+    reversal cancels its consumption), expenses and receipts from the
+    order's payments.
+  - Highlighted: a profile with more deducted than planned (with the extra
+    metres) and expenses above X % of the quote total. X is one owner
+    setting for all orders (`workshop_records` key `order_control`,
+    `{version:1, expenseWarnPercent: 1..1000 | null}`, strict, travels with
+    the backup); empty = no warning. The limit is rounded down.
+  - «غير متوفر: <why>» for: no quote; a quote line without cost; no agreed
+    total; no designs; no confirmed plan; quote currency ≠ order currency;
+    a plan confirmed before the ledger existed (its deducted bars are
+    unknown, never assumed equal to the plan). Plans left out are named:
+    a plan mixing designs of another order, a design used by two orders,
+    plans not confirmed yet.
+  - `jobDesignIds` (cut plans page) now calls the same
+    `designIdsOfSignature`.
+- `lib/data/excel_export.dart` (new) and `features/finance/export_page.dart`
+  (new): «تصدير إلى Excel» in the orders money menu, behind the owner PIN.
+  Five CSV files (UTF-8 with BOM, CRLF, through the existing `writeCsv`):
+  orders with agreed/paid/remaining, debts, receipts of a period (receipt
+  and reversal rows, reversal negative), stock balances, stock movements of
+  a period. Amounts are plain numbers with a currency column (never summed
+  across currencies); quantities in usage units. Text typed by people that
+  starts with = + - @ gets a leading ' (formula injection). Saved in
+  `Documents/PVC DIAMOND/exports` (`AppStorage.exportFolder`), then the
+  folder opens on desktop / the share sheet on a phone (as backups do).
+
+### Part 4 — worker mode
+- `lib/data/worker_mode.dart` (new): device setting `worker_mode`
+  (`device_settings`, never in a backup). On needs an owner PIN set, and
+  locks the owner screens at once; a damaged row reads as **on**.
+- `lib/features/owner/worker_gate.dart` (new): the one helper —
+  `WorkerModeBuilder` (the mode) and `NotForWorker` / `NotForWorker.page`
+  built on it. Every money screen and section goes through it: debts,
+  cheques, cashbox, statement, export, settings, catalogue, catalogue import,
+  price list, pricing settings, the design quote, the order quote, the
+  order money section and planned vs actual. In worker mode they show only
+  «هذه الشاشة لصاحب الورشة فقط» — even if the owner PIN was typed this
+  session.
+- Settings: «وضع العامل على هذا الجهاز» → «تشغيل» (owner PIN). Worker home:
+  الطلبيات, ورقة القياس, ورقة القص / وضع المنشار, المواعيد and «خروج» (owner
+  PIN, typed again even if unlocked before).
+- Worker views: orders list without the money menu, customers and new
+  order; order page read only (no edit/delete, statement, stage change,
+  drawing/adding designs, line edits, quote, production, money, new
+  appointment; the colour preview stays); measurement sheet without the
+  deposit, conversion and «تسجيل العربون» (measuring, saving, the PDF —
+  which has no money — stay); appointment page without «طلبية جديدة».
+  The preview hint about the quote is hidden.
+- The only «سعر» a worker sees is the stage name «عرض سعر»; the route-walk
+  test allows it and refuses «السعر»، «أسعار»، amounts and currency names.
+
+### Tests
+New: `material_picker_test.dart` (2), `invoice_cancel_test.dart` (5),
+`order_control_test.dart` (7), `worker_mode_test.dart` (5). They cover:
+the picker in purchase, stocktake and minimum at 390 px; cancellation
+exactly once, refused when used (naming the items), backup v12 round trip
+and 7 corruptions, v11 file restore; migration 10→11 on a FILE database;
+planned vs actual on a fixture order end to end (quote 1,000,000 / cost
+700,000, both designs' confirmed plan, receipt, expense, X 10 % → warned,
+20 % → not, one extra bar deducted → flagged), every «غير متوفر» reason;
+the setting strict in backups; CSV BOM bytes, column headers, values,
+periods, formula quoting; the order section and export page at 390 and
+1280; worker mode: every worker route walked at 390 and 1280 asserting no
+money text and no money widgets, every money screen opened in worker mode,
+the PIN to leave (wrong PIN stays), turning on from settings.
+
+Also tried by hand (not committed): a schema 10 **file** made by the code
+of d228c7f (a git worktree, purchase invoice OLD-1) opened by this branch →
+`user_version: 11`, the invoice listed, cancelled with a reason, balances
+back to `F=0, H=0`.
+
+### Checks (literal last lines, run on f3b66ad)
+```
+dart format --set-exit-if-changed lib test
+Formatted 132 files (0 changed) in 1.14 seconds.
+flutter analyze --no-pub
+No issues found! (ran in 1.8s)
+flutter test --no-pub
+02:14 +243 ~4: All tests passed!
+packages/pvc_engine: dart test
+00:01 +249: All tests passed!
+```
+The 4 skipped are the screenshot tests (off unless asked).
+
+### Limits and not tried
+- Not run on Windows, an Android phone or a printer. The CSV files were
+  not opened in Excel itself (only their bytes and columns were tested);
+  the share sheet and opening the exports folder were not used on a
+  device (tests inject them). On a phone the CSV goes through the same
+  `printing` share as the import templates, which labels it as a document
+  to share.
+- Planned bars come only from confirmed cut plans saved for the order's
+  own designs; there is no planned material cost per profile (the quote
+  keeps one cost per line, not per material), so «تكلفة البنود في العرض» is
+  the whole quote cost. Offcuts used by a plan are not bars and are not
+  counted.
+- Worker mode is per device and has no users or log of who did what
+  (out of scope: multi-user). A worker can still confirm a cut and edit
+  measurement sheets and appointments. The stock page is not reachable
+  from the worker home but is not gated (it has no money).
+- Glass appears in the picker only when it is in the imported price list or
+  has a unit conversion.
