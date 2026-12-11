@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../data/lira.dart';
 import '../../data/pricing_models.dart';
+import '../finance/amount_field.dart';
 
 class PricingEditor extends StatefulWidget {
   const PricingEditor({
@@ -56,6 +58,23 @@ class _PricingEditorState extends State<PricingEditor> {
       },
     ),
   );
+
+  /// An amount in the currency chosen under [currencyKey]; with liras it
+  /// offers the old-lira helper (stored amounts stay in new liras).
+  Widget money(String key, String label, String currencyKey) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: AmountField(
+      fieldKey: ValueKey('price-$key'),
+      label: label,
+      syp: widget.fields[currencyKey] == 'syp',
+      initialValue: widget.fields[key] ?? '',
+      errorText: widget.invalid.contains(key) ? 'مطلوب' : null,
+      onChanged: (v) {
+        widget.fields[key] = v;
+        widget.onChanged?.call();
+      },
+    ),
+  );
   Widget choice(String key, String label, Map<String, String> options) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 12),
@@ -102,13 +121,13 @@ class _PricingEditorState extends State<PricingEditor> {
         'fixed': 'سعر نهائي',
       }),
       if (widget.fields['method'] == 'area') ...[
-        field('areaPrice', 'سعر المتر المربع'),
+        money('areaPrice', 'سعر المتر المربع', 'priceCurrency'),
         field('minimumArea', 'الحد الأدنى للمساحة م² (اختياري)'),
       ],
       if (widget.fields['method'] == 'fixed' &&
           widget.quote &&
           !widget.perItemPrices)
-        field('fixedPrice', 'السعر النهائي للوحدة'),
+        money('fixedPrice', 'السعر النهائي للوحدة', 'priceCurrency'),
       if (!widget.quote && widget.fields['method'] == 'cost') ...[
         field('overhead', 'نسبة المصاريف ٪'),
         field('profit', 'نسبة الربح ٪'),
@@ -120,7 +139,11 @@ class _PricingEditorState extends State<PricingEditor> {
           childrenPadding: const EdgeInsets.all(12),
           children: [
             if (!widget.perItemPrices)
-              field('cost', 'تكلفة الوحدة (اختياري إلا عند التسعير بالتكلفة)'),
+              money(
+                'cost',
+                'تكلفة الوحدة (اختياري إلا عند التسعير بالتكلفة)',
+                'costCurrency',
+              ),
             if (widget.fields['method'] == 'cost') ...[
               field('overhead', 'نسبة المصاريف ٪'),
               field('profit', 'نسبة الربح ٪'),
@@ -138,21 +161,30 @@ class _PricingEditorState extends State<PricingEditor> {
         },
       ),
       if (widget.fields['taxEnabled'] == 'true') field('tax', 'نسبة الضريبة ٪'),
-      field('roundStep', 'خطوة تقريب المجموع (فارغ = بدون تقريب)'),
+      money('roundStep', 'خطوة تقريب المجموع (فارغ = بدون تقريب)', 'currency'),
       field('validDays', 'مدة صلاحية العرض بالأيام'),
+      SwitchListTile(
+        key: const ValueKey('price-old-lira-line'),
+        title: const Text('سطر الليرة القديمة في PDF'),
+        subtitle: const Text(
+          'يُكتب تحت المجموع بالليرة: (تعادل 1,500,000 ليرة قديمة)',
+        ),
+        value: showOldLiraLine(widget.fields),
+        onChanged: (v) {
+          setState(() => widget.fields[oldLiraLineKey] = '$v');
+          widget.onChanged?.call();
+        },
+      ),
       if (widget.quote) ...[
         choice('discountType', 'الخصم', {
           'none': 'بدون خصم',
           'amount': 'بمبلغ',
           'percent': 'بنسبة',
         }),
-        if (widget.fields['discountType'] != 'none')
-          field(
-            'discountValue',
-            widget.fields['discountType'] == 'percent'
-                ? 'نسبة الخصم ٪'
-                : 'مبلغ الخصم بعملة العرض',
-          ),
+        if (widget.fields['discountType'] == 'percent')
+          field('discountValue', 'نسبة الخصم ٪'),
+        if (widget.fields['discountType'] == 'amount')
+          money('discountValue', 'مبلغ الخصم بعملة العرض', 'currency'),
       ],
     ],
   );

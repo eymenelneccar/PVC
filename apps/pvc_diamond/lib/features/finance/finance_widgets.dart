@@ -4,6 +4,7 @@ import 'package:pvc_engine/pvc_engine.dart';
 import '../../data/finance_repository.dart';
 import '../../data/pricing_models.dart';
 import '../designer/design_state.dart' show normalizeDigits;
+import 'amount_field.dart';
 
 String dayText(DateTime d) {
   final l = d.toLocal();
@@ -150,6 +151,14 @@ abstract class MoneyFormState<T extends StatefulWidget> extends State<T> {
     decoration: InputDecoration(labelText: label, helperText: helper),
   );
 
+  /// The amount field; with liras it converts old liras («بالقديمة»).
+  Widget amount(String key, String label, Currency currency) => AmountField(
+    fieldKey: ValueKey(key),
+    label: label,
+    syp: currency == Currency.syp,
+    controller: c(key),
+  );
+
   Widget dialog(String title, String saveKey, List<Widget> children) =>
       AlertDialog(
         title: Text(title),
@@ -234,11 +243,7 @@ class _ReceiveDialogState extends MoneyFormState<ReceiveDialog> {
 
   @override
   Widget build(BuildContext context) => dialog('قبض دفعة', 'save-receipt', [
-    field(
-      'receipt-amount',
-      'المبلغ',
-      keyboard: const TextInputType.numberWithOptions(decimal: true),
-    ),
+    amount('receipt-amount', 'المبلغ', currency),
     DropdownButtonFormField<Currency>(
       key: const ValueKey('receipt-currency'),
       initialValue: currency,
@@ -315,11 +320,7 @@ class _ExpenseDialogState extends MoneyFormState<ExpenseDialog> {
   Widget build(BuildContext context) =>
       dialog('مصروف على الطلبية', 'save-expense', [
         field('expense-description', 'البيان (نقل، أجور تركيب...)'),
-        field(
-          'expense-amount',
-          'المبلغ',
-          keyboard: const TextInputType.numberWithOptions(decimal: true),
-        ),
+        amount('expense-amount', 'المبلغ', currency),
         DropdownButtonFormField<Currency>(
           key: const ValueKey('expense-currency'),
           initialValue: currency,
@@ -370,11 +371,7 @@ class _ManualTotalDialogState extends MoneyFormState<ManualTotalDialog> {
   Widget build(BuildContext context) =>
       dialog('المبلغ المتفق عليه', 'save-manual-total', [
         const Text('يُستعمل عندما لا يوجد عرض سعر صادر للطلبية.'),
-        field(
-          'manual-total',
-          'المبلغ',
-          keyboard: const TextInputType.numberWithOptions(decimal: true),
-        ),
+        amount('manual-total', 'المبلغ', currency),
         DropdownButtonFormField<Currency>(
           key: const ValueKey('manual-currency'),
           initialValue: currency,

@@ -6,6 +6,7 @@ import 'package:printing/printing.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
 import '../data/order_quote_repository.dart';
+import '../data/lira.dart';
 import '../data/pricing_models.dart';
 import '../features/designer/design_state.dart';
 import 'cut_sheet_pdf.dart';
@@ -166,6 +167,8 @@ Future<Uint8List> buildOrderQuotePdf(
           amount('فرق التقريب', q.roundingAdjustment),
         amount('المجموع', q.total, bold: true),
         ArText(amountInArabicWords(q.total)),
+        if (showOldLiraLine(f) && oldLiraLine(q.total) != null)
+          ArText(oldLiraLine(q.total)!),
         if (q.rate != null)
           ArText(
             'سعر الصرف المعتمد: ${exchangeText(q.rate!.sypPerUsdMilli)} ليرة لكل دولار',

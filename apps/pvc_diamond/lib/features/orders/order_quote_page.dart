@@ -6,6 +6,7 @@ import '../../data/design_repository.dart';
 import '../../data/order_quote_repository.dart';
 import '../../data/order_repository.dart';
 import '../../data/pricing_models.dart';
+import '../finance/amount_field.dart';
 import '../../data/quote_repository.dart';
 import '../../documents/order_quote_pdf.dart';
 import '../pricing/pricing_fields.dart';
@@ -168,17 +169,22 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
     error = null;
   });
 
-  Widget itemField(String key, String label, Map<int, String> store, int i) =>
-      TextFormField(
-        key: ValueKey('$key-$revision-$i'),
-        initialValue: store[i],
-        keyboardType: TextInputType.number,
-        decoration: InputDecoration(labelText: label),
-        onChanged: (v) => setState(() {
-          store[i] = v;
-          result = null;
-        }),
-      );
+  Widget itemField(
+    String key,
+    String label,
+    Map<int, String> store,
+    int i, {
+    required bool syp,
+  }) => AmountField(
+    fieldKey: ValueKey('$key-$revision-$i'),
+    label: label,
+    syp: syp,
+    initialValue: store[i],
+    onChanged: (v) => setState(() {
+      store[i] = v;
+      result = null;
+    }),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -209,7 +215,13 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
                     '${it.design.design.widthMm} × ${it.design.design.heightMm} مم · العدد ${it.design.design.quantity}',
                   ),
                   if (fixed)
-                    itemField('item-price', 'السعر النهائي للوحدة', prices, i),
+                    itemField(
+                      'item-price',
+                      'السعر النهائي للوحدة',
+                      prices,
+                      i,
+                      syp: f['priceCurrency'] == 'syp',
+                    ),
                 ],
               ),
             ),
@@ -231,6 +243,7 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
                 'تكلفة الوحدة: ${it.title}${f['method'] == 'cost' ? '' : ' (اختياري)'}',
                 costs,
                 i,
+                syp: f['costCurrency'] == 'syp',
               ),
             if (result != null) ...[
               Text(
@@ -255,7 +268,6 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
                   for (final entry in {
                     'description': 'وصف الخدمة',
                     'quantity': 'العدد',
-                    'price': 'سعر الوحدة',
                   }.entries)
                     TextFormField(
                       key: ValueKey('oextra-$revision-$i-${entry.key}'),
@@ -266,6 +278,16 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
                         result = null;
                       }),
                     ),
+                  AmountField(
+                    fieldKey: ValueKey('oextra-$revision-$i-price'),
+                    label: 'سعر الوحدة',
+                    syp: f['priceCurrency'] == 'syp',
+                    initialValue: e['price'],
+                    onChanged: (v) => setState(() {
+                      e['price'] = v;
+                      result = null;
+                    }),
+                  ),
                   TextButton(
                     onPressed: () => setState(() {
                       extras.removeAt(i);

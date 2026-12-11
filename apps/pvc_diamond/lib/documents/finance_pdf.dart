@@ -3,6 +3,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:pvc_engine/pvc_engine.dart';
 
+import '../data/lira.dart';
 import '../data/finance_repository.dart';
 import '../data/pricing_models.dart';
 import 'cut_sheet_pdf.dart';
@@ -11,15 +12,24 @@ import 'quote_pdf.dart' show quoteDate;
 /// Name, address and phone printed at the top of customer documents (taken
 /// from the pricing settings, like the quotes).
 class WorkshopHeader {
-  const WorkshopHeader({this.name = '', this.address = '', this.phone = ''});
+  const WorkshopHeader({
+    this.name = '',
+    this.address = '',
+    this.phone = '',
+    this.oldLiraLine = false,
+  });
   factory WorkshopHeader.fromFields(Fields f) => WorkshopHeader(
     name: f['workshop'] ?? '',
     address: f['address'] ?? '',
     phone: f['phone'] ?? '',
+    oldLiraLine: showOldLiraLine(f),
   );
   final String name;
   final String address;
   final String phone;
+
+  /// Print «(تعادل … ليرة قديمة)» under lira amounts (pricing setting).
+  final bool oldLiraLine;
 }
 
 /// Customer documents never carry cost, expenses or profit: only what the
@@ -114,6 +124,8 @@ Future<Uint8List> buildReceiptPdf(
           _row('عن الطلبية', d.order.title),
           _row('المبلغ', moneyText(d.amount), bold: true),
           _row('المبلغ كتابةً', amountInArabicWords(d.amount)),
+          if (workshop.oldLiraLine && oldLiraLine(d.amount) != null)
+            _row('بالليرة القديمة', oldLiraLine(d.amount)!),
           _row('طريقة الدفع', receiptMethodLabels[r.method]!),
           if (r.kind == 'receipt' && r.method == 'cheque') ...[
             _row('رقم الشيك', r.chequeNumber),

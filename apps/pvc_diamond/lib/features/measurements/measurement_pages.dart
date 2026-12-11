@@ -13,6 +13,7 @@ import '../../data/finance_repository.dart';
 import '../../data/measurement_repository.dart';
 import '../../data/order_repository.dart';
 import '../../data/pricing_models.dart' show currencyAr, moneyText;
+import '../finance/amount_field.dart';
 import '../../data/storage.dart';
 import '../../documents/cut_sheet_pdf.dart' show PdfFonts;
 import '../../documents/measurement_pdf.dart';
@@ -873,17 +874,13 @@ class _MeasurementSheetPageState extends State<MeasurementSheetPage> {
                     spacing: 12,
                     children: [
                       SizedBox(
-                        width: 160,
-                        child: TextField(
-                          key: const ValueKey('deposit-amount'),
+                        width: depositCurrency == Currency.syp ? 300 : 160,
+                        child: AmountField(
+                          fieldKey: const ValueKey('deposit-amount'),
+                          label: 'المبلغ',
+                          syp: depositCurrency == Currency.syp,
                           controller: depositAmount,
                           enabled: s?.depositReceiptId == null,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: const InputDecoration(
-                            labelText: 'المبلغ',
-                          ),
                         ),
                       ),
                       DropdownButton<Currency>(

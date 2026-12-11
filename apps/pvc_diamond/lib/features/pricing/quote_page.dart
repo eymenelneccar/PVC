@@ -3,6 +3,7 @@ import 'package:pvc_engine/pvc_engine.dart';
 import '../../data/quote_repository.dart';
 import '../../data/design_repository.dart';
 import '../../data/pricing_models.dart';
+import '../finance/amount_field.dart';
 import '../../documents/quote_pdf.dart';
 import 'pricing_fields.dart';
 
@@ -159,12 +160,11 @@ class _QuotePageState extends State<QuotePage> {
                 const Text('أقل من التكلفة'),
             ],
             for (final (i, e) in extras.indexed)
-              TextFormField(
-                key: ValueKey('extra-cost-$revision-$i'),
+              AmountField(
+                fieldKey: ValueKey('extra-cost-$revision-$i'),
+                label: 'تكلفة خدمة ${i + 1} (اختياري)',
+                syp: f['costCurrency'] == 'syp',
                 initialValue: e['cost'],
-                decoration: InputDecoration(
-                  labelText: 'تكلفة خدمة ${i + 1} (اختياري)',
-                ),
                 onChanged: (v) => setState(() {
                   e['cost'] = v;
                   result = null;
@@ -183,7 +183,6 @@ class _QuotePageState extends State<QuotePage> {
                   for (final entry in {
                     'description': 'وصف الخدمة',
                     'quantity': 'العدد',
-                    'price': 'سعر الوحدة',
                   }.entries)
                     TextFormField(
                       key: ValueKey('extra-$revision-$i-${entry.key}'),
@@ -194,6 +193,16 @@ class _QuotePageState extends State<QuotePage> {
                         result = null;
                       }),
                     ),
+                  AmountField(
+                    fieldKey: ValueKey('extra-$revision-$i-price'),
+                    label: 'سعر الوحدة',
+                    syp: f['priceCurrency'] == 'syp',
+                    initialValue: e['price'],
+                    onChanged: (v) => setState(() {
+                      e['price'] = v;
+                      result = null;
+                    }),
+                  ),
                   TextButton(
                     onPressed: () => setState(() {
                       extras.removeAt(i);
