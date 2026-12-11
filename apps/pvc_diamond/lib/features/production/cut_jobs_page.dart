@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/design_repository.dart';
 import '../../data/production_repository.dart';
+import 'saw_mode_page.dart';
 
 /// Saved design ids a cut plan was made for, read from its signature
 /// (current design first, then the ones added with it). Empty when the plan
@@ -29,7 +30,7 @@ int jobPieceCount(StoredCutJob job) => [
 ].length;
 
 /// «خطط القص»: every saved cut plan with how far the cutting got.
-/// Opening a plan shows it on the saw ([openJob]).
+/// Opening a plan shows it on the saw ([openSawMode], or [openJob]).
 class CutJobsPage extends StatefulWidget {
   const CutJobsPage({
     required this.production,
@@ -111,12 +112,15 @@ class _CutJobsPageState extends State<CutJobsPage> {
                         'خطة ${j.id} · مقصوص ${j.checked.length} من ${jobPieceCount(j)} قطعة'
                         '${j.confirmed ? ' · القص مؤكد' : ''}',
                       ),
-                      onTap: widget.openJob == null
-                          ? null
-                          : () async {
-                              await widget.openJob!(context, j);
-                              await load();
-                            },
+                      onTap: () async {
+                        final open = widget.openJob;
+                        if (open != null) {
+                          await open(context, j);
+                        } else {
+                          await openSawMode(context, widget.production, j);
+                        }
+                        await load();
+                      },
                     ),
                   ),
               ],

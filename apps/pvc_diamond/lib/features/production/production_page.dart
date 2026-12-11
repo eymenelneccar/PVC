@@ -6,6 +6,7 @@ import '../finance/finance_widgets.dart' show ReasonDialog;
 import '../library/saved_designs_page.dart' show confirm;
 import '../library/saved_designs_page.dart' show askTitle;
 import 'package:flutter/material.dart';
+import 'saw_mode_page.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 import '../../data/catalogue_repository.dart';
 import '../../data/design_repository.dart';
@@ -602,6 +603,18 @@ class _ProductionPageState extends State<ProductionPage> {
                     'احفظ التصميم أولاً لتأشير القص وتأكيده واستعادة الخطة بعد إعادة التشغيل.',
                   ),
                 if (job != null) ...[
+                  OutlinedButton.icon(
+                    key: const ValueKey('open-saw-mode'),
+                    onPressed: () async {
+                      await openSawMode(context, repository, job);
+                      final fresh = await repository.findJob(job.signature);
+                      if (mounted && fresh != null) {
+                        setState(() => _job = fresh);
+                      }
+                    },
+                    icon: const Icon(Icons.fullscreen),
+                    label: const Text('وضع المنشار'),
+                  ),
                   if (job.confirmed) ...[
                     const Text(
                       'تم تأكيد القص، وخُصمت الأعواد من المخزن، وحُفظت البواقي',
