@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
 import '../../app/theme.dart';
+import '../../data/auto_backup.dart';
 import '../../data/catalogue_repository.dart';
 import '../../data/draft_repository.dart';
 import '../../data/home_alerts.dart';
@@ -20,11 +21,20 @@ import '../stock/stock_pages.dart';
 /// The start screen (release-plan §4): three large buttons, a few small
 /// links, and today's alerts. Everything else is one step deeper.
 class HomePage extends StatefulWidget {
-  const HomePage({this.storage, this.clock = DateTime.now, super.key});
+  const HomePage({
+    this.storage,
+    this.clock = DateTime.now,
+    this.autoBackup,
+    super.key,
+  });
 
   /// `null` on the web preview (no durable storage).
   final AppStorage? storage;
   final DateTime Function() clock;
+
+  /// The automatic backup running since the app opened; a failure is shown
+  /// once as a banner.
+  final Future<AutoBackupResult>? autoBackup;
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -33,11 +43,27 @@ class _HomePageState extends State<HomePage> {
   HomeAlerts? alerts;
   bool hasDraft = false;
   String? alertError;
+  String? backupFailure;
 
   @override
   void initState() {
     super.initState();
     load();
+    watchAutoBackup();
+  }
+
+  Future<void> watchAutoBackup() async {
+    final run = widget.autoBackup;
+    final storage = widget.storage;
+    if (run == null || storage == null) return;
+    final result = await run;
+    if (!result.showFailure || !mounted) return;
+    setState(() => backupFailure = result.failure);
+    try {
+      await storage.autoBackup.markFailureShown();
+    } on Object {
+      // Shown again next time; nothing else to do.
+    }
   }
 
   Future<void> load() async {
@@ -175,6 +201,36 @@ class _HomePageState extends State<HomePage> {
                     child: Text(
                       'معاينة المتصفح: لا حفظ ولا طلبيات. استعمل نسخة Windows أو الهاتف.',
                       style: TextStyle(color: Palette.warning),
+                    ),
+                  ),
+                if (backupFailure != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: MaterialBanner(
+                      key: const ValueKey('auto-backup-failed'),
+                      backgroundColor: Palette.warningSoft,
+                      leading: const Icon(
+                        Icons.warning_amber_rounded,
+                        color: Palette.warning,
+                      ),
+                      content: Text(
+                        'لم تُنشأ النسخة الاحتياطية التلقائية: $backupFailure',
+                      ),
+                      actions: [
+                        TextButton(
+                          key: const ValueKey('auto-backup-settings'),
+                          onPressed: () {
+                            setState(() => backupFailure = null);
+                            open((s) => SettingsPage(storage: s));
+                          },
+                          child: const Text('الإعدادات'),
+                        ),
+                        TextButton(
+                          key: const ValueKey('auto-backup-dismiss'),
+                          onPressed: () => setState(() => backupFailure = null),
+                          child: const Text('حسناً'),
+                        ),
+                      ],
                     ),
                   ),
                 if (wide)

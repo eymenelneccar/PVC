@@ -8,6 +8,7 @@ import '../library/saved_designs_page.dart';
 import '../owner/owner_pin.dart';
 import '../production/cut_jobs_page.dart';
 import '../production/workshop_settings_page.dart';
+import 'backup_card.dart';
 
 /// «الإعدادات» from the home screen: the owner PIN and the entry points
 /// that are not needed every day. Owner-only screens ask for the PIN
@@ -27,6 +28,8 @@ class SettingsPage extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: [
           OwnerPinTile(db: db),
+          const SizedBox(height: 12),
+          BackupCard(storage: storage),
           const SizedBox(height: 12),
           Card(
             child: Column(

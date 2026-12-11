@@ -11,6 +11,7 @@ import 'package:pvc_engine/pvc_engine.dart';
 import 'catalogue_repository.dart';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
 
@@ -67,7 +68,13 @@ class BackupService {
   MeasurementRepository get measurements =>
       MeasurementRepository(_db, photos: photos);
 
-  Future<BackupFile> create({String label = 'backup'}) async {
+  /// Writes a backup named `<label>-<UTC stamp>.json`. With [background],
+  /// the JSON is encoded on another isolate so a large file (photos) does
+  /// not stall the screen; the automatic backup uses it.
+  Future<BackupFile> create({
+    String label = 'backup',
+    bool background = false,
+  }) async {
     final now = _clock().toUtc();
     final doc = await _db.transaction(() async {
       final rows = await repository.allRows();
@@ -106,13 +113,18 @@ class BackupService {
       target = File(p.join(directory.path, '$label-$stamp-$i.json'));
     }
     final temp = File('${target.path}.tmp');
-    await temp.writeAsString(
-      const JsonEncoder.withIndent(' ').convert(doc),
-      flush: true,
-    );
+    final text = background ? await _encodeOnIsolate(doc) : _encode(doc);
+    await temp.writeAsString(text, flush: true);
     await temp.rename(target.path);
     return BackupFile(target.path, now, (doc['designs'] as List).length);
   }
+
+  static String _encode(Object doc) =>
+      const JsonEncoder.withIndent(' ').convert(doc);
+
+  // Static so the closure sent to the isolate holds only the document.
+  static Future<String> _encodeOnIsolate(Object doc) =>
+      Isolate.run(() => _encode(doc));
 
   Future<List<BackupFile>> list() async {
     if (!await directory.exists()) return [];

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'auto_backup.dart';
 import 'backup_service.dart';
 import 'database.dart';
 import 'design_repository.dart';
@@ -17,6 +18,9 @@ class AppStorage {
   ProductionRepository get production => ProductionRepository(repository.db);
 
   String get backupFolder => backups.directory.path;
+
+  /// The daily automatic backup (uses the backup service's folder).
+  AutoBackup get autoBackup => AutoBackup(backups);
 
   Future<void> close() => repository.db.close();
 }
