@@ -2087,3 +2087,39 @@ on PATH. Run from apps/pvc_diamond except the final engine command.
    the new visual identity.
 - Not exercised on Windows: USD/exchange rate, cost-plus, discount, v2 of a
   quote, autosave recovery, backup v5 restore, Android icons.
+
+## Claude — hinged doors engine (CLAUDE-010, roadmap C9) — 2026-12-11
+
+Task: docs/tasks/CLAUDE-010.md. Branch `claude/sliding-doors` (from main;
+independent of `claude/inventory-engine`). New `lib/src/door.dart`
+(exported), `test/door_test.dart` (12 tests). App/database untouched.
+
+### Contract
+- `DoorSystemDefinition(reference, leafRules: [DoorLeafRule(1|2, total
+  width deduction)], bottomRules: [DoorBottomRule(bottom: frame|threshold|
+  none, leafBottomDeduction, frameVerticalDeduction, bottomJointAngle (45
+  for frame, 90 otherwise), thresholdEndDeduction (threshold only))],
+  leafTopDeduction, frameCornerAngle, leafCornerAngle (45 only),
+  weldAllowancePerWeldedEnd, widthRounding, leafTransomEndDeduction?,
+  fillEdgeDeduction?, fillTransomDeduction?)`.
+- `DoorDesign(widthMm, heightMm, leafCount, bottom, use, hinge, quantity,
+  system, upperFill, transomFromLeafBottomMm?, lowerFill?)` →
+  `calculateDoor` → `DoorCalculation(leafWidthMm, leafHeightMm,
+  widthRounded, pieces, thresholdPieces, glass, panels, notCalculated)`.
+- Pieces reuse `CutPiece` (frame/sash/mullion roles — no change to the
+  shared `PieceRole` enum). Weld is added only to 45° ends; threshold and
+  leaf transom are 90° butt cuts with no weld. Threshold is a separate list
+  because it is a different profile.
+- Leaf width = (W − deduction) ÷ leaves; height = H − top − bottom(type).
+  Fills: width = leaf − 2×edge; with a transom (centre line from leaf
+  bottom), lower = t − edge − atTransom, upper = leafH − t − edge − atTransom.
+
+### Not included / needs the owner
+- No door system data exists anywhere (PDF has none): need a door catalogue
+  or 2–3 doors cut by the workshop (outer size → leaf, threshold, transom,
+  glass/panel sizes). Hardware kits by `DoorUse`, steel and gaskets are not
+  calculated. Sliding 3/4 sashes still need a second Perge example.
+
+### Checks (Linux, Dart 3.12.2)
+- Format clean; `dart analyze`: No issues found!; `dart test`: all passed
+  (220 on main + 12 new). Flutter not run (no app change).

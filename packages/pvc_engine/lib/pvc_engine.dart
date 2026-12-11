@@ -1,6 +1,7 @@
 library;
 
 export 'src/calculation.dart';
+export 'src/door.dart';
 export 'src/cutting.dart';
 export 'src/experimental_fixtures.dart';
 export 'src/formula.dart';
