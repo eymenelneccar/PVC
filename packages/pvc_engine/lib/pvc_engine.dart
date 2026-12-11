@@ -18,4 +18,5 @@ export 'src/tafqeet.dart';
 
 export 'src/catalogue.dart';
 export 'src/saw.dart';
+export 'src/stock.dart';
 export 'src/units.dart';
