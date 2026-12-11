@@ -13,6 +13,7 @@ export 'src/materials.dart';
 export 'src/models.dart';
 export 'src/pricing.dart';
 export 'src/serialization.dart';
+export 'src/shutter.dart';
 export 'src/sliding.dart';
 export 'src/system_definition.dart';
 export 'src/system_formulas.dart';

@@ -3072,3 +3072,141 @@ Run in packages/pvc_engine.
   calculate them).
 - Not run on Windows; Arabic output in a Windows console may need UTF-8
   (`chcp 65001`). No push, no merge, no other agent's review.
+## Claude — CLAUDE-013 roller-shutter engine (plan W2.1) — 2026-12-11
+Branch `claude/shutter-engine` from `origin/main` (ad1f047), worked in a
+cloud clone, not on the owner's Windows machine. Pushed to the branch only;
+NOT merged into main. apps/pvc_diamond untouched. models.dart and every
+existing calculation function unchanged.
+
+### What main held at the start
+- `ad1f047` (plan W0–W8) on top of `d439bec` (merge of claude/golden-cases,
+  CLAUDE-012). So main already has `bin/golden.dart`, `docs/golden-cases.md`,
+  `door.dart` (`calculateDoor`) and `sliding.dart` (`calculateSlidingWindow`).
+- Baseline before any change: `00:01 +282: All tests passed!` (282, as the
+  owner said).
+- The reference PDF («خطة تطبيق ورش PVC») is NOT in the repository. The
+  formulas below are taken from the owner's task text; the two examples the
+  owner says they match were not available, so they could not be used.
+
+### What it does
+- `lib/src/shutter.dart` (exported):
+  - `ShutterSystemDefinition`: `boxHeight` 195, `slatWidthDeduction` 70,
+    `slatPitch` 37, `extraSlats` 1 (`SourcedCount`, new small type),
+    `boxProfileDeduction` 20, `axleRule`, `bottomSlatRule`, `cutAngle`,
+    `supportedKinds`, `minimumSlatLength`, `minimumRailLength`; each with a
+    `Provenance`; `formulaProvenance`; an approved system with unverified
+    values is refused (same rule as the other systems).
+  - `experimentalShutter195` (`shutter-195-experimental@0.1.0-pdf`,
+    experimental): 70/37/195/20/+1 and the axle and bottom-slat rules are
+    `referenceDocument` (§6.4, as transcribed by the owner); the 90° square
+    cut, both kinds using the same formulas, and the 1 mm minimum lengths
+    are `assumption`.
+  - `ShutterDesign(widthMm, heightMm = total height with the box, quantity,
+    kind: integrated|external, operationSide: left|right, system)` →
+    `calculateShutter` → `ShutterCalculation(slatLengthMm, railLengthMm,
+    boxProfileLengthMm, slatCount, windowHeightBelowMm, pieces,
+    notCalculated)`. Pieces: guide rail ×2, box profile ×1, axle ×1,
+    slat ×N, bottom slat ×1, all 90°/90°, per shutter and total.
+    Slat count = ⌈rail ÷ 37⌉ + 1 in integers (no floating point).
+    `windowHeightBelowMm` = H − 195 for integrated, null for external.
+    `notCalculated` = motor, strap, end caps (Arabic labels موتور، شريط،
+    أغطية). `isProductionApproved` is false.
+  - Rejections (`EngineRejection`, Arabic message): width < 70 + minimum
+    (71 now), height < 195 + minimum (196 now), another system, an
+    undeclared kind, a non-90° cut angle.
+  - `calculateWindowWithShutter(shutter, shutterSystem, windowColumns,
+    windowSystem)`: integrated only; the columns must sum to the shutter
+    width and each column's rows to H − 195 (nothing scaled); then the
+    window is calculated by the unchanged `calculateGridWindow` with the
+    shutter's quantity. Arabic rejections for external, wrong sums, no
+    columns.
+- `lib/src/golden_cases.dart` (format stays `pvc-diamond-golden-case` v1,
+  additive):
+  - `product`: `window`, `door`, `sliding`, `rollerShutter` (the word
+    `shutter` is still refused). Design keys depend on the product (see
+    docs/golden-cases.md). Parts: new `GoldenPart` (frame, sash, mullion,
+    threshold, guideRail, boxProfile, axle, slat, bottomSlat); each product
+    accepts only its own parts. `GoldenCasePiece.role` / `GoldenPieceDiff.role`
+    are now getters returning the `PieceRole` (null for threshold and
+    shutter parts); the stored field is `part`.
+  - New optional keys: `expectedPanels` (doors only, compared like glass),
+    `expectedWindowHeightMm` (required for an integrated shutter, refused
+    otherwise). A shutter case must have `expectedGlass: []`.
+  - `compareGoldenCase` gained `resolveDoorSystem`, `resolveSlidingSystem`,
+    `resolveShutterSystem` (built-in: no door system, Perge sliding,
+    shutter 195). Door → `calculateDoor` (threshold pieces as part
+    `threshold`, panels), sliding → `calculateSlidingWindow`, shutter →
+    `calculateShutter` (+ window height). An `ArgumentError` from a design
+    constructor (e.g. a 7000 mm door) is «غير مدعوم», not a crash.
+  - A door case written with `columns` (the only shape before) still loads
+    and stays «غير مدعوم» (a door is not calculated from a window grid).
+- `test/golden/`: 3 new cases, all `experimental`, `referenceDocument`:
+  `shutter195_integrated_1270x1305.json` (rail 1110 = 30 × 37 exactly →
+  31 slats; slat/axle/bottom 1200; box 1250; window 1110),
+  `shutter195_external_1000x1400.json` (rail 1205 → ⌈32.57⌉ = 33 → 34 slats;
+  930; box 980), `perge_sliding_two_sashes_1500x1200.json` (744 × 1106).
+  Sizes chosen by me and values hand-computed from the formulas, NOT the
+  reference's own examples (not available).
+
+### Files
+- new: packages/pvc_engine/lib/src/shutter.dart,
+  packages/pvc_engine/test/shutter_test.dart (18 tests),
+  packages/pvc_engine/test/golden_products_test.dart (19 tests),
+  packages/pvc_engine/test/golden/shutter195_integrated_1270x1305.json,
+  packages/pvc_engine/test/golden/shutter195_external_1000x1400.json,
+  packages/pvc_engine/test/golden/perge_sliding_two_sashes_1500x1200.json,
+  docs/tasks/CLAUDE-013.md
+- changed: packages/pvc_engine/lib/pvc_engine.dart (one export line),
+  packages/pvc_engine/lib/src/golden_cases.dart,
+  packages/pvc_engine/test/golden_cases_test.dart (ONE existing test
+  updated: the sample-folder summary now expects 6 cases instead of 3 and
+  lists the new files, because the new cases were asked to go in
+  test/golden; no assertion removed), docs/golden-cases.md, docs/handoff.md
+
+### Checks (literal; Dart from Flutter 3.44.8 linux,
+`flutter/bin/cache/dart-sdk/bin/dart`, `Dart SDK version: 3.12.2 (stable)
+(Tue Jun 9 01:11:39 2026 -0700) on "linux_x64"`). Run in packages/pvc_engine.
+- `dart format --set-exit-if-changed lib test bin` →
+  `Formatted 44 files (0 changed) in 0.21 seconds.` exit 0.
+- `dart analyze` → `No issues found!` exit 0.
+- `dart test` → `00:01 +319: All tests passed!` exit 0 (282 + 37 new).
+- `dart run bin/golden.dart test/golden` →
+  ```
+  atlantik750.exp.middle-sash1700x1450: مطابقة (تجريبي، atlantik-750-experimental@0.1.0-pdf)
+  atlantik750.exp.tilt600x600: مطابقة (تجريبي، atlantik-750-experimental@0.1.0-pdf)
+  atlantik750.exp.two-sashes1500x1500: مطابقة (تجريبي، atlantik-750-experimental@0.1.0-pdf)
+  perge.exp.two-sashes1500x1200: مطابقة (تجريبي، perge-sliding-experimental@0.1.0-pdf)
+  shutter195.exp.external1000x1400: مطابقة (تجريبي، shutter-195-experimental@0.1.0-pdf)
+  shutter195.exp.integrated1270x1305: مطابقة (تجريبي، shutter-195-experimental@0.1.0-pdf)
+  الملخص: عدد الحالات 6 — طابقت 6، اختلفت 0، غير مدعومة 0، غير صالحة 0.
+  ```
+  exit 0.
+- Sensitivity check (temporary, reverted, not committed): `slatPitch` 37 →
+  38 made the tool report `اختلفت 1` with
+  `قطعة ناقصة: شفرة 930 مم (90°/90°) × 1 — المحرك لا ينتجها` and exit 1
+  (the integrated case still matched: 1110 ÷ 38 also rounds up to 30).
+
+### Assumptions
+- W and H are the outer width and the TOTAL height including the box; a
+  rail is H − 195 for both kinds.
+- The same formulas apply to an external box (marked `assumption`); the
+  window height under an external shutter is not defined (null), and
+  `calculateWindowWithShutter` refuses external shutters.
+- All shutter cuts are square (90°), with no weld allowance.
+- Minimum slat and rail length 1 mm (= "positive"); a workshop minimum
+  must replace them.
+- The operation side does not change any cut length.
+
+### Not done
+- The reference examples were not available: the two shutter golden cases
+  are hand-computed from the formulas with sizes I chose. Replace or add the
+  reference's two examples (outer size → each piece) when the owner sends
+  them.
+- Shutter not added to the workshop catalogue (sliding and doors are not in
+  it either), so no catalogue JSON serialization; no app drawing, pricing
+  per m² or cut sheet (W2.2, app side).
+- Motor, strap/tape, end caps, slat end locks, box lids: not calculated.
+- No door golden case in test/golden: the engine ships no door system, so
+  the built-in tool reports doors «غير مدعوم»; doors are tested with a
+  test-only system through `resolveDoorSystem`.
+- Not run on Windows; no other agent's review.

@@ -1,12 +1,13 @@
 # الحالات الذهبية: كيف تُدخل الورشة مثالاً حقيقياً وتقارنه بالمحرك
 
-الحالة الذهبية شباكٌ قُصّ فعلاً (أو مثال من كتالوج)، نكتبه في ملف JSON صغير
+الحالة الذهبية شباكٌ (أو باب، أو جرار، أو أباجور) قُصّ فعلاً (أو مثال من كتالوج)، نكتبه في ملف JSON صغير
 بالمقاسات كما قيست على القطع نفسها، ثم نشغّل أداة واحدة تقارنه بما يحسبه
 المحرك. أي فرق ولو مليمتر واحد يظهر في التقرير مع القطعة التي فيها الفرق.
 
-**تنبيه:** الحالات الثلاث الموجودة الآن في `packages/pvc_engine/test/golden/`
+**تنبيه:** الحالات الست الموجودة الآن في `packages/pvc_engine/test/golden/`
 تجريبية (`experimental`): مأخوذة من أرقام ملف المرجع ومن الحساب بخصوماته، وليست
-من قصّ ورشة. مطابقتها لا تعني أن أي معادلة صحيحة للإنتاج.
+من قصّ ورشة. حالتا الأباجور وحالة الجرار محسوبة يدوياً من معادلات المرجع بمقاسات
+اخترناها، وليست أمثلة المرجع نفسها. مطابقتها لا تعني أن أي معادلة صحيحة للإنتاج.
 
 ## الخطوات
 
@@ -65,6 +66,47 @@
 
 (الأرقام في هذا المثال للتوضيح فقط، وليست قياس ورشة حقيقياً.)
 
+## الأبواب والجرار والأباجور
+
+الصيغة نفسها (الإصدار 1) تصف أربعة منتجات. يتغير `product` وشكل `design`
+وأدوار القطع فقط:
+
+| `product` | يُحسب بـ | حقول `design` | أدوار القطع المسموحة |
+|---|---|---|---|
+| `window` شباك | `calculateGridWindow` | `widthMm`، `heightMm`، `columns` | `frame`، `sash`، `mullion` |
+| `door` باب | `calculateDoor` | `widthMm`، `heightMm`، `leafCount`، `bottom` (`frame`/`threshold`/`none`)، `use` (`entrance`/`balcony`/`bathroom`/`interior`)، `hinge` (`left`/`right`)، `upperFill` (`glass`/`panel`)، واختيارياً معاً `transomFromLeafBottomMm` و`lowerFill` | `frame`، `sash`، `mullion` (عارضة الضلفة)، `threshold` عتبة |
+| `sliding` جرار | `calculateSlidingWindow` | `widthMm`، `heightMm`، `sashCount` (2 إلى 10) | `frame`، `sash` |
+| `rollerShutter` أباجور | `calculateShutter` | `widthMm`، `heightMm` (الارتفاع الكلي مع العلبة)، `kind` (`integrated` مدمج / `external` خارجي)، `operationSide` (`left`/`right`) | `guideRail` سكة، `boxProfile` علبة، `axle` محور، `slat` شفرة، `bottomSlat` شفرة أخيرة |
+
+حقول إضافية:
+- `expectedPanels` (للأبواب فقط، اختياري): ألواح الحشوة (لامبري) بالعرض × الارتفاع
+  والعدد، مثل `expectedGlass`.
+- `expectedWindowHeightMm` (للأباجور المدمج فقط، مطلوب له): ارتفاع الشباك
+  المتبقي تحت العلبة. ممنوع للأباجور الخارجي.
+- الأباجور لا زجاج له: `expectedGlass` قائمة فارغة `[]`.
+
+مثال أباجور مدمج (`test/golden/shutter195_integrated_1270x1305.json`):
+
+```json
+"product": "rollerShutter",
+"system": { "id": "shutter-195-experimental", "version": "0.1.0-pdf" },
+"design": { "widthMm": 1270, "heightMm": 1305, "kind": "integrated", "operationSide": "right" },
+"expectedPieces": [
+  { "role": "guideRail", "lengthMm": 1110, "startAngle": 90, "endAngle": 90, "quantity": 2 },
+  { "role": "boxProfile", "lengthMm": 1250, "startAngle": 90, "endAngle": 90, "quantity": 1 },
+  { "role": "axle", "lengthMm": 1200, "startAngle": 90, "endAngle": 90, "quantity": 1 },
+  { "role": "slat", "lengthMm": 1200, "startAngle": 90, "endAngle": 90, "quantity": 31 },
+  { "role": "bottomSlat", "lengthMm": 1200, "startAngle": 90, "endAngle": 90, "quantity": 1 }
+],
+"expectedGlass": [],
+"expectedWindowHeightMm": 1110
+```
+
+**الأبواب:** المحرك لا يحوي نظام أبواب (المرجع لا ينشر خصومات الأبواب)، لذلك أي
+حالة باب تخرج من الأداة «غير مدعوم: النظام … غير معروف للمحرك» إلى أن يُضاف نظام
+أبواب موثّق. حالة باب قديمة مكتوبة بأعمدة وصفوف ما زالت تُقرأ، وتخرج «غير مدعوم»
+لأن الباب لا يُحسب من شبكة شباك.
+
 ## الحقول
 
 | الحقل | مطلوب | المعنى |
@@ -72,7 +114,7 @@
 | `format` | نعم | دائماً `pvc-diamond-golden-case` |
 | `formatVersion` | نعم | دائماً `1` الآن |
 | `id` | نعم | معرّف فريد: حروف لاتينية وأرقام و `_ . -` فقط، حتى 100 حرف |
-| `product` | نعم | `window` شباك، أو `door` باب (الأبواب «غير مدعومة» حالياً) |
+| `product` | نعم | `window` شباك، `door` باب، `sliding` جرار، `rollerShutter` أباجور (انظر القسم السابق) |
 | `system.id` و`system.version` | نعم | النظام وإصداره كما في المحرك |
 | `source.kind` | نعم | `workshop` ورشة، `catalogue` كتالوج، `referenceDocument` ملف مرجعي |
 | `source.name` | نعم | اسم الورشة أو عنوان الكتالوج أو الملف |
@@ -82,7 +124,7 @@
 | `design.columns[].widthMm` | نعم | عرض العمود حتى حافة الحلق أو منتصف القاطع؛ مجموعها = العرض |
 | `design.columns[].rows[].heightMm` | نعم | ارتفاع الخلية؛ مجموعها في كل عمود = الارتفاع |
 | `design.columns[].rows[].opening` | نعم | `fixed` ثابت، `hingedRight` مفصلي يمين، `hingedLeft` مفصلي يسار، `tilt` قلاب |
-| `expectedPieces[].role` | نعم | `frame` حلق، `sash` ضلفة، `mullion` قاطع أو عارضة |
+| `expectedPieces[].role` | نعم | للشباك: `frame` حلق، `sash` ضلفة، `mullion` قاطع أو عارضة؛ وللمنتجات الأخرى انظر الجدول السابق |
 | `expectedPieces[].lengthMm` | نعم | طول القص الفعلي بالمليمتر |
 | `expectedPieces[].startAngle` و`endAngle` | نعم | زاويتا الطرفين بالدرجات (1 إلى 90؛ 45 للزاوية المشطوفة، 90 للقص المستقيم) |
 | `expectedPieces[].quantity` | نعم | عدد القطع في شباك واحد |
@@ -96,6 +138,9 @@
 - مقاس أو عدد صفر أو سالب، أو زاوية خارج 1 إلى 90.
 - مجموع عروض الأعمدة أو ارتفاعات الصفوف لا يساوي المقاس الخارجي.
 - `workshopVerified` مع مصدر ليس ورشة، أو `catalogueVerified` مع مصدر ليس كتالوجاً.
+- دور قطعة لا يخص المنتج (مثلاً `slat` في شباك، أو `mullion` في جرار).
+- `expectedPanels` لغير الباب، أو `expectedWindowHeightMm` لغير الأباجور المدمج،
+  أو نقصه في أباجور مدمج، أو زجاج في أباجور.
 - إصدار صيغة غير `1`.
 
 ## كيف تتم المقارنة
@@ -107,5 +152,7 @@
 - الزجاج يُقارن بالعرض × الارتفاع كما في الرسم؛ لوح مكتوب مقلوباً (الارتفاع
   مكان العرض) يظهر كفرق.
 - الفرق = قيمة المحرك − القيمة المتوقعة؛ «-1 مم» يعني أن المحرك أقصر بمليمتر.
-- «غير مدعوم» يعني أن المحرك رفض الحساب (باب، نظام غير معروف، زجاج ثابت بلا
-  خصم معروف، مقاس أصغر من الخصومات)، ولا يُقارن شيء ولا يُخترع رقم.
+- الأباجور المدمج يُقارن أيضاً بارتفاع الشباك المتبقي تحت العلبة.
+- «غير مدعوم» يعني أن المحرك رفض الحساب (نظام غير معروف ومنه كل الأبواب الآن،
+  زجاج ثابت بلا خصم معروف، عدد ضلف غير معرّف، مقاس أصغر من الخصومات)، ولا يُقارن
+  شيء ولا يُخترع رقم.

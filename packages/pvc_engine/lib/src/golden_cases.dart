@@ -1,13 +1,17 @@
 import 'dart:convert';
 
 import 'calculation.dart';
+import 'door.dart';
 import 'experimental_fixtures.dart';
 import 'grid.dart';
 import 'models.dart';
+import 'shutter.dart';
+import 'sliding.dart';
 import 'system_definition.dart';
 
-/// Golden cases: a real (or reference) window as it was actually cut,
-/// compared piece by piece with what the engine calculates.
+/// Golden cases: a real (or reference) window, door, sliding window or
+/// roller shutter as it was actually cut, compared piece by piece with what
+/// the engine calculates.
 ///
 /// A case is a strict, versioned JSON document (see [GoldenCase.fromJson]
 /// and docs/golden-cases.md). Loading never guesses: unknown keys, wrong
@@ -28,8 +32,69 @@ const _maxMm = 100000;
 /// Upper bound for any quantity in a case.
 const _maxQuantity = 10000;
 
-/// What the case describes. Only windows have a calculation path today.
-enum GoldenProduct { window, door }
+/// What the case describes, and so which engine path calculates it:
+/// [window] → `calculateGridWindow`, [door] → `calculateDoor`,
+/// [sliding] → `calculateSlidingWindow`, [rollerShutter] → `calculateShutter`.
+enum GoldenProduct { window, door, sliding, rollerShutter }
+
+/// Kind of piece in a case. The first three are the window roles; a door
+/// adds its [threshold]; a roller shutter has its own five parts.
+enum GoldenPart {
+  frame,
+  sash,
+  mullion,
+  threshold,
+  guideRail,
+  boxProfile,
+  axle,
+  slat,
+  bottomSlat,
+}
+
+/// Parts a case of [product] may list.
+Set<GoldenPart> goldenPartsFor(GoldenProduct product) => switch (product) {
+  GoldenProduct.window => {
+    GoldenPart.frame,
+    GoldenPart.sash,
+    GoldenPart.mullion,
+  },
+  GoldenProduct.door => {
+    GoldenPart.frame,
+    GoldenPart.sash,
+    GoldenPart.mullion,
+    GoldenPart.threshold,
+  },
+  GoldenProduct.sliding => {GoldenPart.frame, GoldenPart.sash},
+  GoldenProduct.rollerShutter => {
+    GoldenPart.guideRail,
+    GoldenPart.boxProfile,
+    GoldenPart.axle,
+    GoldenPart.slat,
+    GoldenPart.bottomSlat,
+  },
+};
+
+/// Arabic name of a case part, for reports.
+String goldenPartLabelAr(GoldenPart p) => switch (p) {
+  GoldenPart.frame => pieceRoleLabelAr(PieceRole.frame),
+  GoldenPart.sash => pieceRoleLabelAr(PieceRole.sash),
+  GoldenPart.mullion => pieceRoleLabelAr(PieceRole.mullion),
+  GoldenPart.threshold => 'عتبة',
+  GoldenPart.guideRail => shutterPartLabelAr(ShutterPart.guideRail),
+  GoldenPart.boxProfile => shutterPartLabelAr(ShutterPart.boxProfile),
+  GoldenPart.axle => shutterPartLabelAr(ShutterPart.axle),
+  GoldenPart.slat => shutterPartLabelAr(ShutterPart.slat),
+  GoldenPart.bottomSlat => shutterPartLabelAr(ShutterPart.bottomSlat),
+};
+
+/// The engine role of a window/door/sliding part; null for a threshold or
+/// a shutter part, which have no [PieceRole].
+PieceRole? _roleOf(GoldenPart p) => switch (p) {
+  GoldenPart.frame => PieceRole.frame,
+  GoldenPart.sash => PieceRole.sash,
+  GoldenPart.mullion => PieceRole.mullion,
+  _ => null,
+};
 
 /// Where the expected numbers came from.
 enum GoldenSourceKind { workshop, catalogue, referenceDocument }
@@ -88,18 +153,21 @@ final class GoldenCaseColumn {
 /// One group of identical profile pieces as cut by the saw.
 ///
 /// [lengthMm] is the CUT length (what was measured on the cut piece).
-/// [quantity] is per window. Axis is not recorded: a cut list does not
-/// say whether a piece ends up horizontal or vertical.
+/// [quantity] is per window (door, shutter). Axis is not recorded: a cut
+/// list does not say whether a piece ends up horizontal or vertical.
 final class GoldenCasePiece {
   const GoldenCasePiece({
-    required this.role,
+    required this.part,
     required this.lengthMm,
     required this.startAngle,
     required this.endAngle,
     required this.quantity,
   });
 
-  final PieceRole role;
+  final GoldenPart part;
+
+  /// [part] as an engine [PieceRole]; null for a threshold or shutter part.
+  PieceRole? get role => _roleOf(part);
   final int lengthMm;
   final int startAngle;
   final int endAngle;
@@ -119,6 +187,34 @@ final class GoldenCaseGlass {
   final int quantity;
 }
 
+/// Door fields of a case (product `door`), as in [DoorDesign].
+final class GoldenDoorDesign {
+  const GoldenDoorDesign({
+    required this.leafCount,
+    required this.bottom,
+    required this.use,
+    required this.hinge,
+    required this.upperFill,
+    required this.transomFromLeafBottomMm,
+    required this.lowerFill,
+  });
+
+  final int leafCount;
+  final DoorBottom bottom;
+  final DoorUse use;
+  final DoorHinge hinge;
+  final DoorFill upperFill;
+  final int? transomFromLeafBottomMm;
+  final DoorFill? lowerFill;
+}
+
+/// Shutter fields of a case (product `rollerShutter`), as in [ShutterDesign].
+final class GoldenShutterDesign {
+  const GoldenShutterDesign({required this.kind, required this.operationSide});
+  final ShutterKind kind;
+  final ShutterOperationSide operationSide;
+}
+
 /// A validated golden case. Build it with [GoldenCase.fromJson] or
 /// [parseGoldenCase]; the constructor is private so every case is checked.
 final class GoldenCase {
@@ -135,9 +231,15 @@ final class GoldenCase {
     required List<GoldenCasePiece> expectedPieces,
     required List<GoldenCaseGlass> expectedGlass,
     required this.note,
+    this.door,
+    this.slidingSashCount,
+    this.shutter,
+    List<GoldenCaseGlass> expectedPanels = const [],
+    this.expectedWindowHeightMm,
   }) : columns = List.unmodifiable(columns),
        expectedPieces = List.unmodifiable(expectedPieces),
-       expectedGlass = List.unmodifiable(expectedGlass);
+       expectedGlass = List.unmodifiable(expectedGlass),
+       expectedPanels = List.unmodifiable(expectedPanels);
 
   final String id;
   final GoldenProduct product;
@@ -151,6 +253,22 @@ final class GoldenCase {
   final List<GoldenCasePiece> expectedPieces;
   final List<GoldenCaseGlass> expectedGlass;
   final String? note;
+
+  /// Door fields; null for other products and for a door written as a
+  /// window grid ([columns] not empty), which the engine cannot calculate.
+  final GoldenDoorDesign? door;
+
+  /// Number of sliding sashes (product `sliding` only).
+  final int? slidingSashCount;
+
+  /// Shutter fields (product `rollerShutter` only).
+  final GoldenShutterDesign? shutter;
+
+  /// Door panels (lambri), finished width × height; doors only.
+  final List<GoldenCaseGlass> expectedPanels;
+
+  /// Height left for the window under an INTEGRATED shutter.
+  final int? expectedWindowHeightMm;
 
   /// Strict loader for format version [goldenCaseFormatVersion].
   /// Throws [FormatException] with an Arabic message naming the field.
@@ -171,21 +289,36 @@ final class GoldenCase {
     'design': {
       'widthMm': widthMm,
       'heightMm': heightMm,
-      'columns': [
-        for (final c in columns)
-          {
-            'widthMm': c.widthMm,
-            'rows': [
-              for (final r in c.rows)
-                {'heightMm': r.heightMm, 'opening': r.opening.name},
-            ],
-          },
-      ],
+      if (columns.isNotEmpty)
+        'columns': [
+          for (final c in columns)
+            {
+              'widthMm': c.widthMm,
+              'rows': [
+                for (final r in c.rows)
+                  {'heightMm': r.heightMm, 'opening': r.opening.name},
+              ],
+            },
+        ],
+      if (door case final d?) ...{
+        'leafCount': d.leafCount,
+        'bottom': d.bottom.name,
+        'use': d.use.name,
+        'hinge': d.hinge.name,
+        'upperFill': d.upperFill.name,
+        'transomFromLeafBottomMm': ?d.transomFromLeafBottomMm,
+        'lowerFill': ?d.lowerFill?.name,
+      },
+      'sashCount': ?slidingSashCount,
+      if (shutter case final s?) ...{
+        'kind': s.kind.name,
+        'operationSide': s.operationSide.name,
+      },
     },
     'expectedPieces': [
       for (final p in expectedPieces)
         {
-          'role': p.role.name,
+          'role': p.part.name,
           'lengthMm': p.lengthMm,
           'startAngle': p.startAngle,
           'endAngle': p.endAngle,
@@ -196,6 +329,16 @@ final class GoldenCase {
       for (final g in expectedGlass)
         {'widthMm': g.widthMm, 'heightMm': g.heightMm, 'quantity': g.quantity},
     ],
+    if (expectedPanels.isNotEmpty)
+      'expectedPanels': [
+        for (final g in expectedPanels)
+          {
+            'widthMm': g.widthMm,
+            'heightMm': g.heightMm,
+            'quantity': g.quantity,
+          },
+      ],
+    'expectedWindowHeightMm': ?expectedWindowHeightMm,
     'note': ?note,
   };
 }
@@ -296,7 +439,7 @@ final class _CaseReader {
         'expectedPieces',
         'expectedGlass',
       },
-      optional: {'note'},
+      optional: {'note', 'expectedPanels', 'expectedWindowHeightMm'},
     );
     if (root['format'] != goldenCaseFormat) {
       _fail('format', 'يجب أن يكون «$goldenCaseFormat».');
@@ -348,18 +491,193 @@ final class _CaseReader {
       );
     }
 
+    final rawDesign = root['design'];
+    final legacyDoorGrid =
+        product == GoldenProduct.door &&
+        rawDesign is Map<String, Object?> &&
+        rawDesign.containsKey('columns');
     final design = _object(
-      root['design'],
+      rawDesign,
       'design',
-      required: {'widthMm', 'heightMm', 'columns'},
+      required: switch (product) {
+        GoldenProduct.window => {'widthMm', 'heightMm', 'columns'},
+        GoldenProduct.door when legacyDoorGrid => {
+          'widthMm',
+          'heightMm',
+          'columns',
+        },
+        GoldenProduct.door => {
+          'widthMm',
+          'heightMm',
+          'leafCount',
+          'bottom',
+          'use',
+          'hinge',
+          'upperFill',
+        },
+        GoldenProduct.sliding => {'widthMm', 'heightMm', 'sashCount'},
+        GoldenProduct.rollerShutter => {
+          'widthMm',
+          'heightMm',
+          'kind',
+          'operationSide',
+        },
+      },
+      optional: product == GoldenProduct.door && !legacyDoorGrid
+          ? {'transomFromLeafBottomMm', 'lowerFill'}
+          : const {},
     );
     final width = _mm(design['widthMm'], 'design.widthMm');
     final height = _mm(design['heightMm'], 'design.heightMm');
-    final rawColumns = _list(
-      design['columns'],
-      'design.columns',
+    final columns = design.containsKey('columns')
+        ? _columns(design['columns'], width, height)
+        : <GoldenCaseColumn>[];
+
+    GoldenDoorDesign? door;
+    if (product == GoldenProduct.door && !legacyDoorGrid) {
+      final hasTransom = design.containsKey('transomFromLeafBottomMm');
+      if (hasTransom != design.containsKey('lowerFill')) {
+        _fail(
+          'design.lowerFill',
+          'العارضة تحتاج transomFromLeafBottomMm وlowerFill معاً.',
+        );
+      }
+      door = GoldenDoorDesign(
+        leafCount: _int(
+          design['leafCount'],
+          'design.leafCount',
+          min: 1,
+          max: 10,
+        ),
+        bottom: _enum(DoorBottom.values, design['bottom'], 'design.bottom'),
+        use: _enum(DoorUse.values, design['use'], 'design.use'),
+        hinge: _enum(DoorHinge.values, design['hinge'], 'design.hinge'),
+        upperFill: _enum(
+          DoorFill.values,
+          design['upperFill'],
+          'design.upperFill',
+        ),
+        transomFromLeafBottomMm: hasTransom
+            ? _mm(
+                design['transomFromLeafBottomMm'],
+                'design.transomFromLeafBottomMm',
+              )
+            : null,
+        lowerFill: hasTransom
+            ? _enum(DoorFill.values, design['lowerFill'], 'design.lowerFill')
+            : null,
+      );
+    }
+    final sashCount = product == GoldenProduct.sliding
+        ? _int(design['sashCount'], 'design.sashCount', min: 2, max: 10)
+        : null;
+    final shutter = product == GoldenProduct.rollerShutter
+        ? GoldenShutterDesign(
+            kind: _enum(ShutterKind.values, design['kind'], 'design.kind'),
+            operationSide: _enum(
+              ShutterOperationSide.values,
+              design['operationSide'],
+              'design.operationSide',
+            ),
+          )
+        : null;
+
+    final allowedParts = goldenPartsFor(product);
+    final rawPieces = _list(
+      root['expectedPieces'],
+      'expectedPieces',
       nonEmpty: true,
     );
+    final pieces = <GoldenCasePiece>[];
+    for (final (i, raw) in rawPieces.indexed) {
+      final p = 'expectedPieces[$i]';
+      final o = _object(
+        raw,
+        p,
+        required: {'role', 'lengthMm', 'startAngle', 'endAngle', 'quantity'},
+      );
+      final part = _enum(GoldenPart.values, o['role'], '$p.role');
+      if (!allowedParts.contains(part)) {
+        _fail(
+          '$p.role',
+          '«${part.name}» غير مسموح لـ product = ${product.name}؛ المسموح: '
+              '${allowedParts.map((e) => e.name).join('، ')}.',
+        );
+      }
+      pieces.add(
+        GoldenCasePiece(
+          part: part,
+          lengthMm: _mm(o['lengthMm'], '$p.lengthMm'),
+          startAngle: _int(o['startAngle'], '$p.startAngle', min: 1, max: 90),
+          endAngle: _int(o['endAngle'], '$p.endAngle', min: 1, max: 90),
+          quantity: _qty(o['quantity'], '$p.quantity'),
+        ),
+      );
+    }
+
+    final glass = _panes(root['expectedGlass'], 'expectedGlass');
+    if (product == GoldenProduct.rollerShutter && glass.isNotEmpty) {
+      _fail('expectedGlass', 'الأباجور لا زجاج له؛ اتركها قائمة فارغة [].');
+    }
+
+    var panels = <GoldenCaseGlass>[];
+    if (root.containsKey('expectedPanels')) {
+      if (product != GoldenProduct.door) {
+        _fail('expectedPanels', 'مسموح للأبواب فقط (product = door).');
+      }
+      panels = _panes(root['expectedPanels'], 'expectedPanels');
+    }
+
+    int? windowHeight;
+    if (root.containsKey('expectedWindowHeightMm')) {
+      if (shutter?.kind != ShutterKind.integrated) {
+        _fail(
+          'expectedWindowHeightMm',
+          'مسموح للأباجور المدمج فقط (design.kind = integrated).',
+        );
+      }
+      windowHeight = _mm(
+        root['expectedWindowHeightMm'],
+        'expectedWindowHeightMm',
+      );
+    } else if (shutter?.kind == ShutterKind.integrated) {
+      _fail(
+        'expectedWindowHeightMm',
+        'حقل مطلوب مفقود: ارتفاع الشباك تحت الأباجور المدمج.',
+      );
+    }
+
+    String? note;
+    if (root.containsKey('note') && root['note'] != null) {
+      final n = root['note'];
+      if (n is! String) _fail('note', 'يجب أن يكون نصاً.');
+      if (n.length > 2000) _fail('note', 'أطول من 2000 حرف.');
+      note = n;
+    }
+
+    return GoldenCase._(
+      id: id,
+      product: product,
+      systemId: systemId,
+      systemVersion: systemVersion,
+      source: GoldenCaseSource(kind: kind, name: sourceName, page: page),
+      evidence: evidence,
+      widthMm: width,
+      heightMm: height,
+      columns: columns,
+      expectedPieces: pieces,
+      expectedGlass: glass,
+      note: note,
+      door: door,
+      slidingSashCount: sashCount,
+      shutter: shutter,
+      expectedPanels: panels,
+      expectedWindowHeightMm: windowHeight,
+    );
+  }
+
+  List<GoldenCaseColumn> _columns(Object? raw, int width, int height) {
+    final rawColumns = _list(raw, 'design.columns', nonEmpty: true);
     final columns = <GoldenCaseColumn>[];
     for (final (ci, rawColumn) in rawColumns.indexed) {
       final cp = 'design.columns[$ci]';
@@ -393,41 +711,16 @@ final class _CaseReader {
         'مجموع عروض الأعمدة $colSum مم لا يساوي العرض $width مم.',
       );
     }
+    return columns;
+  }
 
-    final rawPieces = _list(
-      root['expectedPieces'],
-      'expectedPieces',
-      nonEmpty: true,
-    );
-    final pieces = <GoldenCasePiece>[];
-    for (final (i, raw) in rawPieces.indexed) {
-      final p = 'expectedPieces[$i]';
-      final o = _object(
-        raw,
-        p,
-        required: {'role', 'lengthMm', 'startAngle', 'endAngle', 'quantity'},
-      );
-      pieces.add(
-        GoldenCasePiece(
-          role: _enum(PieceRole.values, o['role'], '$p.role'),
-          lengthMm: _mm(o['lengthMm'], '$p.lengthMm'),
-          startAngle: _int(o['startAngle'], '$p.startAngle', min: 1, max: 90),
-          endAngle: _int(o['endAngle'], '$p.endAngle', min: 1, max: 90),
-          quantity: _qty(o['quantity'], '$p.quantity'),
-        ),
-      );
-    }
-
-    final rawGlass = _list(
-      root['expectedGlass'],
-      'expectedGlass',
-      nonEmpty: false,
-    );
-    final glass = <GoldenCaseGlass>[];
-    for (final (i, raw) in rawGlass.indexed) {
-      final p = 'expectedGlass[$i]';
-      final o = _object(raw, p, required: {'widthMm', 'heightMm', 'quantity'});
-      glass.add(
+  List<GoldenCaseGlass> _panes(Object? raw, String path) {
+    final list = _list(raw, path, nonEmpty: false);
+    final panes = <GoldenCaseGlass>[];
+    for (final (i, item) in list.indexed) {
+      final p = '$path[$i]';
+      final o = _object(item, p, required: {'widthMm', 'heightMm', 'quantity'});
+      panes.add(
         GoldenCaseGlass(
           widthMm: _mm(o['widthMm'], '$p.widthMm'),
           heightMm: _mm(o['heightMm'], '$p.heightMm'),
@@ -435,29 +728,7 @@ final class _CaseReader {
         ),
       );
     }
-
-    String? note;
-    if (root.containsKey('note') && root['note'] != null) {
-      final n = root['note'];
-      if (n is! String) _fail('note', 'يجب أن يكون نصاً.');
-      if (n.length > 2000) _fail('note', 'أطول من 2000 حرف.');
-      note = n;
-    }
-
-    return GoldenCase._(
-      id: id,
-      product: product,
-      systemId: systemId,
-      systemVersion: systemVersion,
-      source: GoldenCaseSource(kind: kind, name: sourceName, page: page),
-      evidence: evidence,
-      widthMm: width,
-      heightMm: height,
-      columns: columns,
-      expectedPieces: pieces,
-      expectedGlass: glass,
-      note: note,
-    );
+    return panes;
   }
 }
 
@@ -482,7 +753,7 @@ enum PieceDiffKind { same, length, angle, lengthAndAngle, missing, extra }
 /// `extra`: the engine produces it but the case does not list it.
 final class GoldenPieceDiff {
   const GoldenPieceDiff({
-    required this.role,
+    required this.part,
     required this.kind,
     required this.quantity,
     required this.expectedLengthMm,
@@ -491,7 +762,10 @@ final class GoldenPieceDiff {
     required this.actualAngles,
   });
 
-  final PieceRole role;
+  final GoldenPart part;
+
+  /// [part] as an engine [PieceRole]; null for a threshold or shutter part.
+  PieceRole? get role => _roleOf(part);
   final PieceDiffKind kind;
   final int quantity;
   final int? expectedLengthMm;
@@ -507,7 +781,8 @@ final class GoldenPieceDiff {
 
 enum GlassDiffKind { same, size, missing, extra }
 
-/// One row of the glass comparison, covering [quantity] identical panes.
+/// One row of the glass (or door panel) comparison, covering [quantity]
+/// identical panes.
 final class GoldenGlassDiff {
   const GoldenGlassDiff({
     required this.kind,
@@ -542,8 +817,12 @@ final class GoldenCaseReport {
     required this.unsupportedReasonAr,
     required List<GoldenPieceDiff> pieces,
     required List<GoldenGlassDiff> glass,
+    List<GoldenGlassDiff> panels = const [],
+    this.expectedWindowHeightMm,
+    this.actualWindowHeightMm,
   }) : pieces = List.unmodifiable(pieces),
-       glass = List.unmodifiable(glass);
+       glass = List.unmodifiable(glass),
+       panels = List.unmodifiable(panels);
 
   final GoldenCase goldenCase;
   final GoldenStatus status;
@@ -553,12 +832,25 @@ final class GoldenCaseReport {
   final List<GoldenPieceDiff> pieces;
   final List<GoldenGlassDiff> glass;
 
+  /// Door panels compared like glass (doors only).
+  final List<GoldenGlassDiff> panels;
+
+  /// Window height under an integrated shutter: the case's and the engine's.
+  final int? expectedWindowHeightMm;
+  final int? actualWindowHeightMm;
+
   bool get matched => status == GoldenStatus.match;
 
   Iterable<GoldenPieceDiff> get pieceProblems =>
       pieces.where((d) => d.kind != PieceDiffKind.same);
   Iterable<GoldenGlassDiff> get glassProblems =>
       glass.where((d) => d.kind != GlassDiffKind.same);
+  Iterable<GoldenGlassDiff> get panelProblems =>
+      panels.where((d) => d.kind != GlassDiffKind.same);
+
+  /// True when the case gives a window height and the engine's differs.
+  bool get windowHeightDiffers =>
+      expectedWindowHeightMm != actualWindowHeightMm;
 
   /// Multi-line Arabic report. The first line is a one-line verdict.
   String toArabicText() {
@@ -577,7 +869,7 @@ final class GoldenCaseReport {
       return b.toString();
     }
     for (final d in pieceProblems) {
-      final role = pieceRoleLabelAr(d.role);
+      final role = goldenPartLabelAr(d.part);
       String ang((int, int)? a) => a == null ? '' : ' (${a.$1}°/${a.$2}°)';
       b.writeln(switch (d.kind) {
         PieceDiffKind.missing =>
@@ -592,20 +884,35 @@ final class GoldenCaseReport {
               '، الفرق ${_signed(d.differenceMm!)} مم × ${d.quantity}',
       });
     }
-    for (final d in glassProblems) {
-      b.writeln(switch (d.kind) {
-        GlassDiffKind.missing =>
-          '  زجاج ناقص: ${d.expectedWidthMm} × ${d.expectedHeightMm} مم'
-              ' × ${d.quantity} — المحرك لا ينتجه',
-        GlassDiffKind.extra =>
-          '  زجاج زائد: ${d.actualWidthMm} × ${d.actualHeightMm} مم'
-              ' × ${d.quantity} — ليس في الحالة',
-        _ =>
-          '  فرق زجاج: متوقع ${d.expectedWidthMm} × ${d.expectedHeightMm}'
-              '، المحرك ${d.actualWidthMm} × ${d.actualHeightMm}'
-              '، الفرق ${_signed(d.widthDifferenceMm!)} × '
-              '${_signed(d.heightDifferenceMm!)} مم × ${d.quantity}',
-      });
+    for (final (what, diffs) in [
+      ('زجاج', glassProblems),
+      ('حشوة', panelProblems),
+    ]) {
+      for (final d in diffs) {
+        b.writeln(switch (d.kind) {
+          GlassDiffKind.missing =>
+            '  $what ناقص: ${d.expectedWidthMm} × ${d.expectedHeightMm} مم'
+                ' × ${d.quantity} — المحرك لا ينتجه',
+          GlassDiffKind.extra =>
+            '  $what زائد: ${d.actualWidthMm} × ${d.actualHeightMm} مم'
+                ' × ${d.quantity} — ليس في الحالة',
+          _ =>
+            '  فرق $what: متوقع ${d.expectedWidthMm} × ${d.expectedHeightMm}'
+                '، المحرك ${d.actualWidthMm} × ${d.actualHeightMm}'
+                '، الفرق ${_signed(d.widthDifferenceMm!)} × '
+                '${_signed(d.heightDifferenceMm!)} مم × ${d.quantity}',
+        });
+      }
+    }
+    if (windowHeightDiffers) {
+      final e = expectedWindowHeightMm, a = actualWindowHeightMm;
+      b.writeln(
+        e != null && a != null
+            ? '  فرق ارتفاع الشباك تحت الأباجور: متوقع $e مم، المحرك $a مم'
+                  '، الفرق ${_signed(a - e)} مم'
+            : '  ارتفاع الشباك تحت الأباجور: متوقع ${e ?? '—'}، '
+                  'المحرك ${a ?? '—'}',
+      );
     }
     return b.toString();
   }
@@ -616,6 +923,12 @@ String _signed(int v) => v > 0 ? '+$v' : '$v';
 /// Finds the system definition for a case's system reference.
 typedef GoldenSystemResolver =
     SystemDefinition? Function(String id, String version);
+typedef GoldenDoorSystemResolver =
+    DoorSystemDefinition? Function(String id, String version);
+typedef GoldenSlidingSystemResolver =
+    SlidingSystemDefinition? Function(String id, String version);
+typedef GoldenShutterSystemResolver =
+    ShutterSystemDefinition? Function(String id, String version);
 
 /// Systems the engine ships with (experimental only).
 SystemDefinition? builtInGoldenSystem(String id, String version) {
@@ -625,15 +938,84 @@ SystemDefinition? builtInGoldenSystem(String id, String version) {
   return null;
 }
 
+/// The engine ships no door system (the reference publishes no door
+/// deductions), so built-in door cases are always «غير مدعوم». Pass a
+/// resolver backed by a sourced door system to compare doors.
+DoorSystemDefinition? builtInGoldenDoorSystem(String id, String version) =>
+    null;
+
+/// Sliding systems the engine ships with (experimental only).
+SlidingSystemDefinition? builtInGoldenSlidingSystem(String id, String version) {
+  for (final s in [experimentalPergeSliding]) {
+    if (s.reference.id == id && s.reference.version == version) return s;
+  }
+  return null;
+}
+
+/// Roller-shutter systems the engine ships with (experimental only).
+ShutterSystemDefinition? builtInGoldenShutterSystem(String id, String version) {
+  for (final s in [experimentalShutter195]) {
+    if (s.reference.id == id && s.reference.version == version) return s;
+  }
+  return null;
+}
+
+/// What one engine path produced, in case terms (quantities per item).
+typedef _Engine = ({
+  List<GoldenCasePiece> pieces,
+  List<GoldenCaseGlass> glass,
+  List<GoldenCaseGlass> panels,
+  int? windowHeightMm,
+});
+
+GoldenCasePiece _fromCut(CutPiece p, GoldenPart part) => GoldenCasePiece(
+  part: part,
+  lengthMm: p.cutLengthMm,
+  startAngle: p.startAngleDegrees,
+  endAngle: p.endAngleDegrees,
+  quantity: p.quantityPerWindow,
+);
+
+GoldenPart _partOf(PieceRole r) => switch (r) {
+  PieceRole.frame => GoldenPart.frame,
+  PieceRole.sash => GoldenPart.sash,
+  PieceRole.mullion => GoldenPart.mullion,
+};
+
+GoldenPart _shutterPartOf(ShutterPart p) => switch (p) {
+  ShutterPart.guideRail => GoldenPart.guideRail,
+  ShutterPart.boxProfile => GoldenPart.boxProfile,
+  ShutterPart.axle => GoldenPart.axle,
+  ShutterPart.slat => GoldenPart.slat,
+  ShutterPart.bottomSlat => GoldenPart.bottomSlat,
+};
+
+List<GoldenCaseGlass> _fromPanes(List<GlassPane> panes) => [
+  for (final g in panes)
+    GoldenCaseGlass(
+      widthMm: g.widthMm,
+      heightMm: g.heightMm,
+      quantity: g.quantityPerWindow,
+    ),
+];
+
 /// Compares [goldenCase] with the engine's calculation.
 ///
-/// Windows go through [calculateGridWindow]. Doors have no calculation path
-/// in the engine yet and are reported unsupported, as is any case the
-/// engine rejects. Pieces are compared by role and cut length (all axes
-/// together), with quantities per window; glass by width × height.
+/// Windows go through [calculateGridWindow], doors through [calculateDoor],
+/// sliding windows through [calculateSlidingWindow] and roller shutters
+/// through [calculateShutter], each with quantity 1 and the system found by
+/// the matching resolver. A system the resolver does not know, a door
+/// written as a window grid, and any case the engine rejects are reported
+/// unsupported. Pieces are compared by part and cut length (all axes
+/// together), with quantities per item; glass and door panels by
+/// width × height; an integrated shutter also by the window height left
+/// under it.
 GoldenCaseReport compareGoldenCase(
   GoldenCase goldenCase, {
   GoldenSystemResolver resolveSystem = builtInGoldenSystem,
+  GoldenDoorSystemResolver resolveDoorSystem = builtInGoldenDoorSystem,
+  GoldenSlidingSystemResolver resolveSlidingSystem = builtInGoldenSlidingSystem,
+  GoldenShutterSystemResolver resolveShutterSystem = builtInGoldenShutterSystem,
 }) {
   GoldenCaseReport unsupported(String why) => GoldenCaseReport._(
     goldenCase: goldenCase,
@@ -643,86 +1025,174 @@ GoldenCaseReport compareGoldenCase(
     glass: const [],
   );
 
-  if (goldenCase.product == GoldenProduct.door) {
-    return unsupported('المحرك لا يملك مسار حساب للأبواب بعد.');
-  }
-  final system = resolveSystem(goldenCase.systemId, goldenCase.systemVersion);
-  if (system == null) {
+  final c = goldenCase;
+  if (c.product == GoldenProduct.door && c.door == null) {
     return unsupported(
-      'النظام ${goldenCase.systemId}@${goldenCase.systemVersion} '
-      'غير معروف للمحرك.',
+      'الحالة تصف الباب كشبكة أعمدة وصفوف، ولا يوجد مسار حساب للأبواب من '
+      'شبكة شباك؛ اكتب حقول الباب (leafCount، bottom، use، hinge، '
+      'upperFill) بدل columns.',
     );
   }
+  String unknown() =>
+      'النظام ${c.systemId}@${c.systemVersion} غير معروف للمحرك.';
 
-  final GridWindowCalculation calc;
+  final _Engine engine;
   try {
-    calc = calculateGridWindow(
-      GridWindowDesign(
-        widthMm: goldenCase.widthMm,
-        heightMm: goldenCase.heightMm,
-        quantity: 1,
-        system: system.reference,
-        columns: [
-          for (final c in goldenCase.columns)
-            GridColumn(
-              widthMm: c.widthMm,
-              rows: [
-                for (final r in c.rows)
-                  GridRow(heightMm: r.heightMm, opening: r.opening),
-              ],
-            ),
-        ],
-      ),
-      system,
-    );
+    switch (c.product) {
+      case GoldenProduct.window:
+        final system = resolveSystem(c.systemId, c.systemVersion);
+        if (system == null) return unsupported(unknown());
+        final calc = calculateGridWindow(
+          GridWindowDesign(
+            widthMm: c.widthMm,
+            heightMm: c.heightMm,
+            quantity: 1,
+            system: system.reference,
+            columns: [
+              for (final col in c.columns)
+                GridColumn(
+                  widthMm: col.widthMm,
+                  rows: [
+                    for (final r in col.rows)
+                      GridRow(heightMm: r.heightMm, opening: r.opening),
+                  ],
+                ),
+            ],
+          ),
+          system,
+        );
+        engine = (
+          pieces: [for (final p in calc.pieces) _fromCut(p, _partOf(p.role))],
+          glass: _fromPanes(calc.glass),
+          panels: const [],
+          windowHeightMm: null,
+        );
+      case GoldenProduct.door:
+        final system = resolveDoorSystem(c.systemId, c.systemVersion);
+        if (system == null) return unsupported(unknown());
+        final d = c.door!;
+        final calc = calculateDoor(
+          DoorDesign(
+            widthMm: c.widthMm,
+            heightMm: c.heightMm,
+            leafCount: d.leafCount,
+            bottom: d.bottom,
+            use: d.use,
+            hinge: d.hinge,
+            quantity: 1,
+            system: system.reference,
+            upperFill: d.upperFill,
+            transomFromLeafBottomMm: d.transomFromLeafBottomMm,
+            lowerFill: d.lowerFill,
+          ),
+          system,
+        );
+        engine = (
+          pieces: [
+            for (final p in calc.pieces) _fromCut(p, _partOf(p.role)),
+            for (final p in calc.thresholdPieces)
+              _fromCut(p, GoldenPart.threshold),
+          ],
+          glass: _fromPanes(calc.glass),
+          panels: [
+            for (final p in calc.panels)
+              GoldenCaseGlass(
+                widthMm: p.widthMm,
+                heightMm: p.heightMm,
+                quantity: p.quantityPerDoor,
+              ),
+          ],
+          windowHeightMm: null,
+        );
+      case GoldenProduct.sliding:
+        final system = resolveSlidingSystem(c.systemId, c.systemVersion);
+        if (system == null) return unsupported(unknown());
+        final calc = calculateSlidingWindow(
+          SlidingWindowDesign(
+            widthMm: c.widthMm,
+            heightMm: c.heightMm,
+            sashCount: c.slidingSashCount!,
+            quantity: 1,
+            system: system.reference,
+          ),
+          system,
+        );
+        engine = (
+          pieces: [for (final p in calc.pieces) _fromCut(p, _partOf(p.role))],
+          glass: _fromPanes(calc.glass),
+          panels: const [],
+          windowHeightMm: null,
+        );
+      case GoldenProduct.rollerShutter:
+        final system = resolveShutterSystem(c.systemId, c.systemVersion);
+        if (system == null) return unsupported(unknown());
+        final s = c.shutter!;
+        final calc = calculateShutter(
+          ShutterDesign(
+            widthMm: c.widthMm,
+            heightMm: c.heightMm,
+            quantity: 1,
+            kind: s.kind,
+            operationSide: s.operationSide,
+            system: system.reference,
+          ),
+          system,
+        );
+        engine = (
+          pieces: [
+            for (final p in calc.pieces)
+              GoldenCasePiece(
+                part: _shutterPartOf(p.part),
+                lengthMm: p.lengthMm,
+                startAngle: p.startAngleDegrees,
+                endAngle: p.endAngleDegrees,
+                quantity: p.quantityPerShutter,
+              ),
+          ],
+          glass: const [],
+          panels: const [],
+          windowHeightMm: calc.windowHeightBelowMm,
+        );
+    }
   } on EngineRejection catch (e) {
     final why = switch (e.reason) {
-      RejectionReason.unsupportedOpening =>
+      RejectionReason.unsupportedOpening
+          when c.product == GoldenProduct.window =>
         'نوع فتح أو زجاج ثابت لا يملك النظام معادلته',
+      RejectionReason.unsupportedOpening => 'خيار غير معرّف في هذا النظام',
       RejectionReason.unsupportedGeometry => 'هندسة زوايا لا يحسبها المحرك',
       RejectionReason.tooSmall => 'مقاس أصغر من الخصومات',
       RejectionReason.systemMismatch => 'عدم تطابق النظام',
     };
     return unsupported('$why (${e.message})');
+  } on ArgumentError catch (e) {
+    return unsupported('مدخلات يرفضها المحرك (${e.message})');
   }
 
-  final actualPieces = [
-    for (final p in calc.pieces)
-      GoldenCasePiece(
-        role: p.role,
-        lengthMm: p.cutLengthMm,
-        startAngle: p.startAngleDegrees,
-        endAngle: p.endAngleDegrees,
-        quantity: p.quantityPerWindow,
-      ),
-  ];
-  final actualGlass = [
-    for (final g in calc.glass)
-      GoldenCaseGlass(
-        widthMm: g.widthMm,
-        heightMm: g.heightMm,
-        quantity: g.quantityPerWindow,
-      ),
-  ];
-
   final pieceDiffs = <GoldenPieceDiff>[
-    for (final role in PieceRole.values)
+    for (final part in GoldenPart.values)
       ..._comparePieces(
-        role,
-        goldenCase.expectedPieces.where((p) => p.role == role),
-        actualPieces.where((p) => p.role == role),
+        part,
+        c.expectedPieces.where((p) => p.part == part),
+        engine.pieces.where((p) => p.part == part),
       ),
   ];
-  final glassDiffs = _compareGlass(goldenCase.expectedGlass, actualGlass);
+  final glassDiffs = _compareGlass(c.expectedGlass, engine.glass);
+  final panelDiffs = _compareGlass(c.expectedPanels, engine.panels);
   final ok =
       pieceDiffs.every((d) => d.kind == PieceDiffKind.same) &&
-      glassDiffs.every((d) => d.kind == GlassDiffKind.same);
+      glassDiffs.every((d) => d.kind == GlassDiffKind.same) &&
+      panelDiffs.every((d) => d.kind == GlassDiffKind.same) &&
+      c.expectedWindowHeightMm == engine.windowHeightMm;
   return GoldenCaseReport._(
-    goldenCase: goldenCase,
+    goldenCase: c,
     status: ok ? GoldenStatus.match : GoldenStatus.mismatch,
     unsupportedReasonAr: null,
     pieces: pieceDiffs,
     glass: glassDiffs,
+    panels: panelDiffs,
+    expectedWindowHeightMm: c.expectedWindowHeightMm,
+    actualWindowHeightMm: engine.windowHeightMm,
   );
 }
 
@@ -735,7 +1205,7 @@ typedef _Unit = (int length, (int, int) angles);
 /// Expands groups into single pieces, removes exact matches, then pairs the
 /// rest longest-with-longest. Unpaired pieces are missing or extra.
 List<GoldenPieceDiff> _comparePieces(
-  PieceRole role,
+  GoldenPart part,
   Iterable<GoldenCasePiece> expected,
   Iterable<GoldenCasePiece> actual,
 ) {
@@ -783,7 +1253,7 @@ List<GoldenPieceDiff> _comparePieces(
   return [
     for (final MapEntry(key: (ex, ac), value: n) in counts.entries)
       GoldenPieceDiff(
-        role: role,
+        part: part,
         quantity: n,
         expectedLengthMm: ex?.$1,
         actualLengthMm: ac?.$1,

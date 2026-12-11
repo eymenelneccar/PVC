@@ -1,0 +1,29 @@
+{
+  "format": "pvc-diamond-golden-case",
+  "formatVersion": 1,
+  "id": "shutter195.exp.integrated1270x1305",
+  "product": "rollerShutter",
+  "system": { "id": "shutter-195-experimental", "version": "0.1.0-pdf" },
+  "source": {
+    "kind": "referenceDocument",
+    "name": "خطة-تطبيق-ورش-PVC.pdf، القسم 6.4 (المعادلات كما نقلها المالك في المهمة W2.1)",
+    "page": null
+  },
+  "evidence": "experimental",
+  "design": {
+    "widthMm": 1270,
+    "heightMm": 1305,
+    "kind": "integrated",
+    "operationSide": "right"
+  },
+  "expectedPieces": [
+    { "role": "guideRail", "lengthMm": 1110, "startAngle": 90, "endAngle": 90, "quantity": 2 },
+    { "role": "boxProfile", "lengthMm": 1250, "startAngle": 90, "endAngle": 90, "quantity": 1 },
+    { "role": "axle", "lengthMm": 1200, "startAngle": 90, "endAngle": 90, "quantity": 1 },
+    { "role": "slat", "lengthMm": 1200, "startAngle": 90, "endAngle": 90, "quantity": 31 },
+    { "role": "bottomSlat", "lengthMm": 1200, "startAngle": 90, "endAngle": 90, "quantity": 1 }
+  ],
+  "expectedGlass": [],
+  "expectedWindowHeightMm": 1110,
+  "note": "تجريبي، ليس من أمثلة المرجع نفسها (ملف المرجع لم يكن متاحاً): مقاس اختير لتكون القسمة تامة، والأرقام محسوبة يدوياً من معادلات القسم 6.4 كما كتبها المالك. السكة 1110 = 1305 − 195، وهي 30 × 37 تماماً، فعدد الشفرات 30 + 1 = 31. الشفرة والمحور والشفرة الأخيرة 1200 = 1270 − 70. العلبة 1250 = 1270 − 20. الشباك تحته 1110. القص المستقيم 90° افتراض."
+}

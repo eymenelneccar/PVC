@@ -1,0 +1,22 @@
+{
+  "format": "pvc-diamond-golden-case",
+  "formatVersion": 1,
+  "id": "perge.exp.two-sashes1500x1200",
+  "product": "sliding",
+  "system": { "id": "perge-sliding-experimental", "version": "0.1.0-pdf" },
+  "source": {
+    "kind": "referenceDocument",
+    "name": "خطة-تطبيق-ورش-PVC.pdf، القسم 6.3",
+    "page": "12"
+  },
+  "evidence": "experimental",
+  "design": { "widthMm": 1500, "heightMm": 1200, "sashCount": 2 },
+  "expectedPieces": [
+    { "role": "frame", "lengthMm": 1500, "startAngle": 45, "endAngle": 45, "quantity": 2 },
+    { "role": "frame", "lengthMm": 1200, "startAngle": 45, "endAngle": 45, "quantity": 2 },
+    { "role": "sash", "lengthMm": 744, "startAngle": 45, "endAngle": 45, "quantity": 4 },
+    { "role": "sash", "lengthMm": 1106, "startAngle": 45, "endAngle": 45, "quantity": 4 }
+  ],
+  "expectedGlass": [],
+  "note": "تجريبي: جرار ضلفتين محسوب يدوياً من معادلتي المرجع (الضلفة 744 = (1500 − 12) ÷ 2، والارتفاع 1106 = 1200 − 94)، لا من قصّ ورشة. الزجاج غير محسوب في هذا النظام لأن المرجع لا يذكر خصمه، فالقائمة فارغة. زاوية 45° واللحام صفر افتراضان كما في النظام التجريبي."
+}

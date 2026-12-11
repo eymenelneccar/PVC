@@ -1,0 +1,28 @@
+{
+  "format": "pvc-diamond-golden-case",
+  "formatVersion": 1,
+  "id": "shutter195.exp.external1000x1400",
+  "product": "rollerShutter",
+  "system": { "id": "shutter-195-experimental", "version": "0.1.0-pdf" },
+  "source": {
+    "kind": "referenceDocument",
+    "name": "خطة-تطبيق-ورش-PVC.pdf، القسم 6.4 (المعادلات كما نقلها المالك في المهمة W2.1)",
+    "page": null
+  },
+  "evidence": "experimental",
+  "design": {
+    "widthMm": 1000,
+    "heightMm": 1400,
+    "kind": "external",
+    "operationSide": "left"
+  },
+  "expectedPieces": [
+    { "role": "guideRail", "lengthMm": 1205, "startAngle": 90, "endAngle": 90, "quantity": 2 },
+    { "role": "boxProfile", "lengthMm": 980, "startAngle": 90, "endAngle": 90, "quantity": 1 },
+    { "role": "axle", "lengthMm": 930, "startAngle": 90, "endAngle": 90, "quantity": 1 },
+    { "role": "slat", "lengthMm": 930, "startAngle": 90, "endAngle": 90, "quantity": 34 },
+    { "role": "bottomSlat", "lengthMm": 930, "startAngle": 90, "endAngle": 90, "quantity": 1 }
+  ],
+  "expectedGlass": [],
+  "note": "تجريبي، ليس من أمثلة المرجع نفسها (ملف المرجع لم يكن متاحاً): مقاس اختير لتكون القسمة غير تامة، والأرقام محسوبة يدوياً من معادلات القسم 6.4 كما كتبها المالك. السكة 1205 = 1400 − 195؛ 1205 ÷ 37 = 32.57 تُقرّب للأعلى إلى 33 (37 × 32 = 1184 أقل من 1205)، فعدد الشفرات 33 + 1 = 34. الشفرة والمحور والشفرة الأخيرة 930 = 1000 − 70. العلبة 980 = 1000 − 20. خارجي: لا ارتفاع شباك. القص المستقيم 90° وتطبيق المعادلات نفسها على الخارجي افتراضان."
+}

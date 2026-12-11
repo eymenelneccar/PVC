@@ -512,14 +512,14 @@ void main() {
   });
 
   group('command line and sample cases', () {
-    test('the three sample cases are experimental and all match', () async {
+    test('the sample cases are experimental and all match', () async {
       final out = StringBuffer();
       final code = await cli.runGolden(['test/golden'], out);
       expect(code, 0, reason: out.toString());
       expect(
         out.toString(),
         contains(
-          'الملخص: عدد الحالات 3 — طابقت 3، اختلفت 0، غير مدعومة 0، '
+          'الملخص: عدد الحالات 6 — طابقت 6، اختلفت 0، غير مدعومة 0، '
           'غير صالحة 0.',
         ),
       );
@@ -527,6 +527,9 @@ void main() {
         'atlantik750_tilt_600x600.json',
         'atlantik750_two_sashes_1500x1500.json',
         'atlantik750_middle_sash_1700x1450.json',
+        'perge_sliding_two_sashes_1500x1200.json',
+        'shutter195_integrated_1270x1305.json',
+        'shutter195_external_1000x1400.json',
       ]) {
         final c = await cli.loadGoldenCaseFile('test/golden/$name');
         expect(c.evidence, GoldenEvidence.experimental, reason: name);
