@@ -58,8 +58,12 @@ class SettingsPage extends StatelessWidget {
                   key: const ValueKey('settings-catalogue'),
                   leading: const Icon(Icons.account_tree_outlined),
                   title: const Text('الشركات والأنظمة والمعادلات'),
-                  onTap: () =>
-                      push(CataloguePage(repository: CatalogueRepository(db))),
+                  onTap: () => push(
+                    CataloguePage(
+                      repository: CatalogueRepository(db),
+                      importFolder: storage.importFolder,
+                    ),
+                  ),
                 ),
                 ListTile(
                   key: const ValueKey('settings-cut-jobs'),

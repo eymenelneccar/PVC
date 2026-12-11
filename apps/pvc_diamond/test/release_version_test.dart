@@ -53,7 +53,7 @@ void main() {
     final f = await backups.create();
     final doc = jsonDecode(await File(f.path).readAsString()) as Map;
     expect(doc['appVersion'], '1.0.0+3');
-    expect(doc['version'], backupFormatVersion, reason: 'format unchanged');
+    expect(doc['version'], backupFormatVersion);
     expect(await backups.restore(f.path), 1);
     await db.close();
     await dir.delete(recursive: true);

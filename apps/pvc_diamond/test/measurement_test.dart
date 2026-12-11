@@ -374,7 +374,7 @@ void main() {
     );
     final file = await backups.create();
     final doc = jsonDecode(await File(file.path).readAsString()) as Map;
-    expect(doc['version'], 8);
+    expect(doc['version'], backupFormatVersion);
     expect((doc['measurements'] as Map)['photos'], contains(name));
 
     // Restore on a fresh install: sheet and photo come back.

@@ -4,6 +4,8 @@ import 'version_checks_page.dart';
 import 'expression_sandbox.dart';
 import 'formula_editor.dart';
 import 'dart:convert';
+import 'dart:io';
+import 'catalogue_import_page.dart';
 import 'package:flutter/services.dart';
 import 'profile_dialog.dart';
 import 'package:flutter/material.dart';
@@ -13,8 +15,11 @@ import '../../data/catalogue_repository.dart';
 import '../library/saved_designs_page.dart' show askTitle;
 
 class CataloguePage extends StatefulWidget {
-  const CataloguePage({required this.repository, super.key});
+  const CataloguePage({required this.repository, this.importFolder, super.key});
   final CatalogueRepository repository;
+
+  /// Where «استيراد من Excel» looks for CSV files (null: typed path only).
+  final Directory? importFolder;
   @override
   State<CataloguePage> createState() => _CataloguePageState();
 }
@@ -63,6 +68,21 @@ class _CataloguePageState extends State<CataloguePage> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// «استيراد من Excel» (owner PIN): profiles and materials from CSV.
+  Future<void> _openImport() async {
+    if (!await _owner() || !mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => CatalogueImportPage(
+          db: widget.repository.db,
+          folder: widget.importFolder,
+        ),
+      ),
+    );
+    if (mounted) await _load();
   }
 
   Future<void> _addCompany() async {
@@ -406,10 +426,33 @@ class _CataloguePageState extends State<CataloguePage> {
                 Text(_error!, style: const TextStyle(color: Colors.red)),
               if (_busy) const LinearProgressIndicator(),
               const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: _busy ? null : _addCompany,
-                icon: const Icon(Icons.add),
-                label: const Text('إضافة شركة'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _busy ? null : _addCompany,
+                    icon: const Icon(Icons.add),
+                    label: const Text('إضافة شركة'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('catalogue-import'),
+                    onPressed: _busy ? null : _openImport,
+                    icon: const Icon(Icons.upload_file_outlined),
+                    label: const Text('استيراد من Excel'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('catalogue-prices'),
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => PriceListPage(db: widget.repository.db),
+                      ),
+                    ),
+                    icon: const Icon(Icons.price_change_outlined),
+                    label: const Text('قائمة الأسعار'),
+                  ),
+                ],
               ),
               if (_catalogue!.companies.isEmpty)
                 const Padding(

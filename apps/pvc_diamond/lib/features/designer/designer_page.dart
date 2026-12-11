@@ -1182,6 +1182,7 @@ class _DesignerPageState extends State<DesignerPage> {
                 MaterialPageRoute(
                   builder: (_) => CataloguePage(
                     repository: CatalogueRepository(storage.repository.db),
+                    importFolder: storage.importFolder,
                   ),
                 ),
               );

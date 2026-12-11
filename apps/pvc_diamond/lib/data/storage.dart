@@ -20,6 +20,11 @@ class AppStorage {
 
   String get backupFolder => backups.directory.path;
 
+  /// Where the owner puts CSV files to import and where the templates are
+  /// saved: `Documents/PVC DIAMOND/import`, next to the backups.
+  Directory get importFolder =>
+      Directory(p.join(p.dirname(backups.directory.path), 'import'));
+
   /// The daily automatic backup (uses the backup service's folder).
   AutoBackup get autoBackup => AutoBackup(backups);
 

@@ -129,6 +129,7 @@ class _HomePageState extends State<HomePage> {
       MaterialPageRoute(
         builder: (_) => CataloguePage(
           repository: CatalogueRepository(storage.repository.db),
+          importFolder: storage.importFolder,
         ),
       ),
     );

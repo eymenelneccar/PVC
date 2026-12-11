@@ -9,6 +9,7 @@ import 'template_repository.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:pvc_engine/pvc_engine.dart';
 import 'catalogue_repository.dart';
+import 'catalogue_import.dart' show PriceList;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -27,8 +28,11 @@ const backupFormat = 'pvc-diamond-backup';
 /// the orders); files of versions 1–6 only when no order money and no stock
 /// rows exist (they would be orphaned or wiped). 8 adds site measurement
 /// sheets with their photos (base64, each at most 2 MB, 3 per line); files
-/// of versions 1–7 restore only when no measurement sheet exists.
-const backupFormatVersion = 8;
+/// of versions 1–7 restore only when no measurement sheet exists. 9 may
+/// hold the imported price list (workshop record `price_list`, AGENT-014),
+/// which older apps would refuse as an unknown record; restoring a file of
+/// versions 1–8 keeps the price list already on the device.
+const backupFormatVersion = 9;
 
 /// One backup file on disk.
 class BackupFile {
@@ -292,6 +296,10 @@ class BackupService {
         'هذه النسخة أقدم من أوراق القياس ولا تحتويها؛ استعادتها تحذف أوراق القياس.',
       );
     }
+    // Files older than 9 cannot hold a price list: keep the current one.
+    final keptPrices = version < 9 && production != null
+        ? await ProductionRepository(_db).record(PriceList.recordKey)
+        : null;
     await create(label: 'before-restore');
     if (measurementRows != null) {
       await measurements.writePhotos(measurementRows);
@@ -308,6 +316,11 @@ class BackupService {
       if (quotes != null) await QuoteRepository(_db).restoreRows(quotes);
       if (production != null) {
         await ProductionRepository(_db).restoreState(production);
+        if (keptPrices != null) {
+          await ProductionRepository(
+            _db,
+          ).putRecord(PriceList.recordKey, keptPrices);
+        }
       }
       if (templates != null) {
         await TemplateRepository(_db).restoreRows(templates);
