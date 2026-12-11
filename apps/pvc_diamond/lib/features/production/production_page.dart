@@ -2,6 +2,7 @@ import '../pricing/quote_page.dart';
 import 'dart:convert';
 import '../../data/production_repository.dart';
 import '../../widgets/decimal_amount.dart';
+import '../finance/finance_widgets.dart' show ReasonDialog;
 import '../library/saved_designs_page.dart' show confirm;
 import '../library/saved_designs_page.dart' show askTitle;
 import 'package:flutter/material.dart';
@@ -313,7 +314,7 @@ class _ProductionPageState extends State<ProductionPage> {
       context,
       title: 'تأكيد أن القص تم',
       message:
-          'سيتم تأكيد قص جميع قطع هذه الخطة، واستهلاك البواقي المستخدمة، وإضافة البواقي القابلة للحفظ إلى المخزون. لا تؤكد قبل القص الفعلي.',
+          'سيتم تأكيد قص جميع قطع هذه الخطة، وخصم الأعواد الجديدة من المخزن، واستهلاك البواقي المستخدمة، وإضافة البواقي القابلة للحفظ إلى المخزون. لا تؤكد قبل القص الفعلي.',
       action: 'تم القص فعلياً',
     );
     if (!ok || !mounted) return;
@@ -332,6 +333,8 @@ class _ProductionPageState extends State<ProductionPage> {
             ..addEntries(stock.map((e) => MapEntry(e.offcut.id, e.source)));
         });
       }
+    } on FormatException catch (e) {
+      if (mounted) setState(() => error = 'لم يتم تأكيد الخطة: ${e.message}');
     } catch (_) {
       if (mounted) {
         setState(
@@ -341,6 +344,33 @@ class _ProductionPageState extends State<ProductionPage> {
       }
     } finally {
       if (mounted) setState(() => _writing = false);
+    }
+  }
+
+  /// Amendment: undoes a confirmed cut by reversing its stock movements.
+  Future<void> undoConfirm(StoredCutJob job) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => ReasonDialog(
+        title: 'إلغاء تأكيد القص',
+        message:
+            'تُعكس حركات خصم الأعواد من المخزن (لا تُحذف)، وتعود البواقي المستعملة، وتخرج البواقي الناتجة، وتُمسح علامات القص لإعادة بناء الخطة.',
+        onSave: (reason) => repository.unconfirm(job, reason),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final updated = await repository.findJob(job.signature);
+    final stock = await repository.inventory();
+    if (mounted) {
+      setState(() {
+        _job = updated;
+        offcuts
+          ..clear()
+          ..addAll(stock.map((e) => e.offcut));
+        offcutSources
+          ..clear()
+          ..addEntries(stock.map((e) => MapEntry(e.offcut.id, e.source)));
+      });
     }
   }
 
@@ -572,12 +602,17 @@ class _ProductionPageState extends State<ProductionPage> {
                     'احفظ التصميم أولاً لتأشير القص وتأكيده واستعادة الخطة بعد إعادة التشغيل.',
                   ),
                 if (job != null) ...[
-                  if (job.confirmed)
+                  if (job.confirmed) ...[
                     const Text(
-                      'تم تأكيد القص وحفظ البواقي في المخزون',
+                      'تم تأكيد القص، وخُصمت الأعواد من المخزن، وحُفظت البواقي',
                       key: ValueKey('cut-confirmed'),
-                    )
-                  else
+                    ),
+                    OutlinedButton(
+                      key: const ValueKey('unconfirm-cut'),
+                      onPressed: _writing ? null : () => undoConfirm(job),
+                      child: const Text('إلغاء تأكيد القص (تعديل)'),
+                    ),
+                  ] else
                     FilledButton(
                       key: const ValueKey('confirm-cut'),
                       onPressed: _writing ? null : () => complete(job),

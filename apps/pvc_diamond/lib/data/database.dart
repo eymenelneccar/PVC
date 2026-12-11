@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'stock_repository.dart';
 
 part 'database.g.dart';
 
@@ -202,6 +203,7 @@ class AppDatabase extends _$AppDatabase {
         'CREATE TABLE workshop_catalogue (id INTEGER PRIMARY KEY CHECK(id = 1), json TEXT NOT NULL)',
       );
       await _createProductionTables();
+      await StockRepository.createTables(this);
     },
     onUpgrade: (m, from, to) async {
       if (from < 1 || to > 7 || from >= to) {
@@ -225,6 +227,7 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(orderAgreedTotals);
         await m.createTable(orderReceipts);
         await m.createTable(orderExpenses);
+        await StockRepository.createTables(this);
       }
     },
     beforeOpen: (details) async {

@@ -4,6 +4,7 @@ import '../../data/database.dart';
 import '../../data/order_repository.dart';
 import '../../data/storage.dart';
 import '../finance/finance_pages.dart';
+import '../stock/stock_pages.dart';
 import 'order_page.dart';
 
 String _date(DateTime d) {
@@ -67,7 +68,7 @@ class _OrdersPageState extends State<OrdersPage> {
         actions: [
           PopupMenuButton<String>(
             key: const ValueKey('finance-menu'),
-            tooltip: 'المال',
+            tooltip: 'المال والمخزن',
             icon: const Icon(Icons.account_balance_wallet_outlined),
             onSelected: (v) async {
               final db = widget.storage.repository.db;
@@ -77,6 +78,7 @@ class _OrdersPageState extends State<OrdersPage> {
                   builder: (_) => switch (v) {
                     'debts' => DebtsPage(db: db),
                     'cheques' => ChequesPage(db: db),
+                    'stock' => StockPage(db: db),
                     _ => CashboxPage(db: db),
                   },
                 ),
@@ -84,6 +86,11 @@ class _OrdersPageState extends State<OrdersPage> {
               await load();
             },
             itemBuilder: (_) => const [
+              PopupMenuItem(
+                key: ValueKey('open-stock'),
+                value: 'stock',
+                child: Text('المخزن'),
+              ),
               PopupMenuItem(
                 key: ValueKey('open-debts'),
                 value: 'debts',

@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 import 'database.dart';
+import 'stock_repository.dart';
 import 'workshop_settings.dart';
 
 Map<String, Object?> _object(Object? v) {
@@ -465,6 +466,20 @@ class ProductionRepository {
         }
       }
     }
+    // New bars leave the bar ledger in the same transaction (#92); a
+    // confirmed job returns early above, so it is never deducted twice.
+    final stock = StockRepository(db);
+    final CutConsumption consumption;
+    try {
+      consumption = consumptionFromPlans(
+        plans: current.plans,
+        idPrefix: 'cut${current.id}-s${await stock.nextSeq()}',
+        reference: 'cut-job:${current.id}',
+      );
+    } on StockException catch (e) {
+      throw FormatException(e.messageAr);
+    }
+    await stock.append(consumption.movements, DateTime.now());
     final all = [
       for (final p in current.plans)
         for (final b in p.bars)
@@ -473,6 +488,67 @@ class ProductionRepository {
     await db.customStatement(
       'UPDATE cut_jobs SET confirmed=1,checked=? WHERE id=?',
       [jsonEncode(all), current.id],
+    );
+    return (await findJob(job.signature))!;
+  });
+
+  /// Undoes a confirmed cut (an amendment): the job's bar consumption is
+  /// reversed in the ledger (never deleted), the offcuts it used return to
+  /// the store, the offcuts it produced leave it, and its marks are cleared
+  /// so the plan can be rebuilt. Refused when another plan uses an offcut
+  /// this one produced.
+  Future<StoredCutJob> unconfirm(
+    StoredCutJob job,
+    String reason,
+  ) => db.transaction(() async {
+    if (reason.trim().isEmpty) {
+      throw const FormatException('اكتب سبب إلغاء التأكيد.');
+    }
+    final current = (await findJob(job.signature))!;
+    if (!current.confirmed) return current;
+    final produced = {
+      for (final (pi, p) in current.plans.indexed)
+        for (final b in p.bars)
+          if (b.remainderKind == RemainderKind.keptOffcut && b.remainderMm > 0)
+            'cut_${current.id}_${pi}_${b.index}',
+    };
+    for (final r
+        in await db
+            .customSelect(
+              'SELECT id, payload FROM cut_jobs WHERE id<>?',
+              variables: [Variable.withInt(current.id)],
+            )
+            .get()) {
+      final other = plansFromJson(jsonDecode(r.read<String>('payload')));
+      if (other.any((p) => p.bars.any((b) => produced.contains(b.offcutId)))) {
+        throw const FormatException(
+          'خطة قص أخرى تستعمل بواقي هذه الخطة؛ ألغِ تأكيدها أو أعد بناءها أولاً.',
+        );
+      }
+    }
+    for (final id in produced) {
+      await db.customStatement('DELETE FROM stock_offcuts WHERE id=?', [id]);
+    }
+    await db.customStatement(
+      'UPDATE stock_offcuts SET consumed_by=NULL WHERE consumed_by=?',
+      [current.id],
+    );
+    final stock = StockRepository(db);
+    final ledger = await stock.ledger();
+    await stock.append([
+      for (final m in ledger.movements)
+        if (m.reference == 'cut-job:${current.id}' &&
+            m.kind == StockMovementKind.consumption &&
+            !ledger.isReversed(m.id))
+          ledger.reversalOf(
+            m.id,
+            newId: 'rev-${m.id}',
+            note: 'إلغاء تأكيد القص: ${reason.trim()}',
+          ),
+    ], DateTime.now());
+    await db.customStatement(
+      "UPDATE cut_jobs SET confirmed=0,checked='[]' WHERE id=?",
+      [current.id],
     );
     return (await findJob(job.signature))!;
   });

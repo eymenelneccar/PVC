@@ -3,6 +3,7 @@ import 'order_repository.dart';
 import 'order_quote_repository.dart';
 import 'finance_repository.dart';
 import 'production_repository.dart';
+import 'stock_repository.dart';
 import 'template_repository.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:pvc_engine/pvc_engine.dart';
@@ -18,10 +19,11 @@ import 'design_repository.dart';
 const backupFormat = 'pvc-diamond-backup';
 
 /// 5 adds immutable issued quotes; 6 adds customers, orders and order
-/// quotes; 7 adds order money (agreed totals, receipts, expenses). Files of
-/// versions 1–5 still restore only when no orders exist (their design ids
-/// may not match the orders); files of versions 1–6 only when no order money
-/// exists (it would be orphaned or attached to other orders).
+/// quotes; 7 adds order money (agreed totals, receipts, expenses) and stock
+/// (purchase invoices, ledger movements, minimums). Files of versions 1–5
+/// still restore only when no orders exist (their design ids may not match
+/// the orders); files of versions 1–6 only when no order money and no stock
+/// rows exist (they would be orphaned or wiped).
 const backupFormatVersion = 7;
 
 /// One backup file on disk.
@@ -66,6 +68,7 @@ class BackupService {
         'orders': await OrderRepository(_db).exportRows(),
         'orderQuotes': await OrderQuoteRepository(_db).exportRows(),
         'finance': await FinanceRepository(_db).exportRows(),
+        'stock': await StockRepository(_db).exportRows(),
         'designs': [
           for (final r in rows)
             {
@@ -225,8 +228,23 @@ class BackupService {
         'هذه النسخة أقدم من الدفعات ولا تحتويها؛ استعادتها تحذف دفعات الطلبيات.',
       );
     }
+    StockRows? stockRows;
+    if (version >= 7) {
+      stockRows = StockRepository.parseRows(header['stock'], {
+        for (final v in production!['jobs']! as List)
+          (v as Map<String, Object?>)['id']! as int: (
+            v['confirmed'] == true,
+            plansFromJson(v['plans']),
+          ),
+      });
+    } else if (!await StockRepository(_db).isEmpty()) {
+      throw const FormatException(
+        'هذه النسخة أقدم من المخزن ولا تحتويه؛ استعادتها تحذف حركات المخزن.',
+      );
+    }
     await create(label: 'before-restore');
     await _db.transaction(() async {
+      await StockRepository(_db).clear();
       await FinanceRepository(_db).clear();
       await OrderQuoteRepository(_db).clear();
       await OrderRepository(_db).clear();
@@ -247,6 +265,7 @@ class BackupService {
       if (financeRows != null) {
         await FinanceRepository(_db).insertRows(financeRows);
       }
+      if (stockRows != null) await StockRepository(_db).insertRows(stockRows);
     });
     return rows.length;
   }

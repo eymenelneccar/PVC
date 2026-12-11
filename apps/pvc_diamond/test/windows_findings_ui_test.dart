@@ -1,4 +1,5 @@
 import 'package:pvc_diamond/data/production_repository.dart';
+import 'package:pvc_diamond/data/stock_repository.dart';
 import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -282,6 +283,42 @@ void main() {
     await open();
     expect(find.byKey(const ValueKey('cut-confirmed')), findsOneWidget);
     expect((await t.runAsync(production.inventory))!.length, 3);
+    // AGENT-012: the confirmation deducted the new bars from the ledger.
+    final stock = StockRepository(db);
+    final consumed = (await t.runAsync(stock.rows))!;
+    expect(consumed, isNotEmpty);
+    expect(
+      consumed.every((r) => r.movement.kind == StockMovementKind.consumption),
+      isTrue,
+    );
+    // Amendment: undo the confirmation with a reason → reversals.
+    final undo = find.byKey(const ValueKey('unconfirm-cut'));
+    await Scrollable.ensureVisible(t.element(undo), alignment: 0.5);
+    await settle(t);
+    await t.tap(undo);
+    await settle(t);
+    await t.enterText(find.byKey(const ValueKey('reason')), 'تعديل المقاس');
+    await t.tap(find.byKey(const ValueKey('save-reason')));
+    await settle(t);
+    expect(find.byKey(const ValueKey('confirm-cut')), findsOneWidget);
+    expect((await t.runAsync(production.inventory))!.length, 1);
+    final ledger = (await t.runAsync(stock.ledger))!;
+    // Only the seed job (plan 1, confirmed in setup) still holds bars.
+    expect(
+      ledger.movements.where((m) => m.kind == StockMovementKind.reversal),
+      isNotEmpty,
+    );
+    expect(
+      ledger.movements
+          .where(
+            (m) =>
+                m.kind == StockMovementKind.consumption &&
+                !ledger.isReversed(m.id),
+          )
+          .map((m) => m.reference)
+          .toSet(),
+      {'cut-job:1'},
+    );
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
     await t.runAsync(db.close);

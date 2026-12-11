@@ -1,0 +1,586 @@
+import 'package:flutter/material.dart';
+import 'package:pvc_engine/pvc_engine.dart';
+
+import '../../data/database.dart';
+import '../../data/stock_repository.dart';
+import '../finance/finance_widgets.dart';
+
+enum StockFilter { all, below, negative }
+
+String _keyText(StockKey k) =>
+    k.colour.isEmpty ? k.materialCode : '${k.materialCode} · ${k.colour}';
+
+String _itemKey(StockKey k) => 'stock-${k.materialCode}-${k.colour}';
+
+/// «المخزن» (#87, #90): balance of every material and colour, search,
+/// filters, alerts with purchase suggestions, and «فاتورة شراء».
+class StockPage extends StatefulWidget {
+  const StockPage({required this.db, super.key});
+  final AppDatabase db;
+  @override
+  State<StockPage> createState() => _StockPageState();
+}
+
+class _StockPageState extends State<StockPage> {
+  late final repo = StockRepository(widget.db);
+  List<StockItem>? items;
+  List<StockAlert> alerts = const [];
+  String? error;
+  String query = '';
+  StockFilter filter = StockFilter.all;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final i = await repo.items();
+      final a = await repo.alerts();
+      if (mounted) {
+        setState(() {
+          items = i;
+          alerts = a;
+          error = null;
+        });
+      }
+    } on FormatException catch (e) {
+      if (mounted) setState(() => error = e.message);
+    }
+  }
+
+  Future<void> open(Widget page) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => page),
+    );
+    await load();
+  }
+
+  List<StockItem> get shown {
+    final q = query.trim().toLowerCase();
+    return [
+      for (final i in items ?? const <StockItem>[])
+        if ((q.isEmpty ||
+                i.balance.key.materialCode.toLowerCase().contains(q) ||
+                i.balance.key.colour.toLowerCase().contains(q)) &&
+            switch (filter) {
+              StockFilter.all => true,
+              StockFilter.below => i.belowMinimum,
+              StockFilter.negative => i.balance.isNegative,
+            })
+          i,
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('المخزن')),
+      floatingActionButton: FloatingActionButton.extended(
+        key: const ValueKey('new-purchase'),
+        onPressed: () => open(PurchaseInvoicePage(db: widget.db)),
+        icon: const Icon(Icons.add_shopping_cart),
+        label: const Text('فاتورة شراء'),
+      ),
+      body: error != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(error!, key: const ValueKey('stock-error')),
+              ),
+            )
+          : items == null
+          ? const Center(child: Text('جارٍ التحميل'))
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+              children: [
+                if (alerts.isNotEmpty)
+                  Card(
+                    key: const ValueKey('stock-alerts'),
+                    color: theme.colorScheme.errorContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text('تنبيهات', style: theme.textTheme.titleSmall),
+                          for (final (i, a) in alerts.indexed)
+                            Text('• ${a.messageAr}', key: ValueKey('alert-$i')),
+                        ],
+                      ),
+                    ),
+                  ),
+                TextField(
+                  key: const ValueKey('stock-search'),
+                  decoration: const InputDecoration(
+                    labelText: 'بحث بالكود أو اللون',
+                    prefixIcon: Icon(Icons.search),
+                  ),
+                  onChanged: (v) => setState(() => query = v),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final (f, label) in const [
+                      (StockFilter.all, 'الكل'),
+                      (StockFilter.below, 'تحت الحد الأدنى'),
+                      (StockFilter.negative, 'سالب'),
+                    ])
+                      ChoiceChip(
+                        key: ValueKey('filter-${f.name}'),
+                        label: Text(label),
+                        selected: filter == f,
+                        onSelected: (_) => setState(() => filter = f),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (items!.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text(
+                      'لا حركات في المخزن بعد: أدخل فاتورة شراء أو جرداً.',
+                    ),
+                  ),
+                for (final i in shown)
+                  Card(
+                    key: ValueKey(_itemKey(i.balance.key)),
+                    child: ListTile(
+                      title: Text(_keyText(i.balance.key)),
+                      subtitle: Text(
+                        balanceText(
+                          i.balance.quantity,
+                          i.balance.unit,
+                          i.conversion,
+                        ),
+                        style: TextStyle(
+                          color: i.balance.isNegative || i.belowMinimum
+                              ? theme.colorScheme.error
+                              : null,
+                        ),
+                      ),
+                      trailing: i.minimum == null
+                          ? null
+                          : Text(
+                              'الحد ${usageText(i.minimum!, i.balance.unit)}',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                      onTap: () => open(
+                        StockItemPage(db: widget.db, stockKey: i.balance.key),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+}
+
+/// One item: balance, history (#91), stocktake and minimum.
+class StockItemPage extends StatefulWidget {
+  const StockItemPage({required this.db, required this.stockKey, super.key});
+  final AppDatabase db;
+  final StockKey stockKey;
+  @override
+  State<StockItemPage> createState() => _StockItemPageState();
+}
+
+class _StockItemPageState extends State<StockItemPage> {
+  late final repo = StockRepository(widget.db);
+  StockItem? item;
+  List<StockRow> history = const [];
+  Set<String> reversed = const {};
+  Map<int, Map<String, Object?>> invoices = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    final items = await repo.items();
+    final h = await repo.history(widget.stockKey);
+    final r = await repo.reversedIds();
+    final inv = {for (final i in await repo.invoices()) i['id']! as int: i};
+    if (mounted) {
+      setState(() {
+        item = items.where((i) => i.balance.key == widget.stockKey).firstOrNull;
+        history = h;
+        reversed = r;
+        invoices = inv;
+      });
+    }
+  }
+
+  String referenceText(StockMovement m) {
+    final ref = m.reference;
+    if (ref.startsWith('invoice:')) {
+      final inv = invoices[int.tryParse(ref.substring(8))];
+      return inv == null
+          ? 'فاتورة شراء'
+          : 'فاتورة ${inv['number']} · ${inv['supplier']}';
+    }
+    if (ref.startsWith('cut-job:')) return 'خطة قص ${ref.substring(8)}';
+    if (ref == 'stocktake') return 'جرد';
+    return ref;
+  }
+
+  Future<void> dialog(Widget d) async {
+    final ok = await showDialog<bool>(context: context, builder: (_) => d);
+    if (ok == true) await load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final i = item;
+    final unit = i?.balance.unit;
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text(_keyText(widget.stockKey))),
+      body: i == null || unit == null
+          ? const Center(child: Text('جارٍ التحميل'))
+          : ListView(
+              padding: const EdgeInsets.all(12),
+              children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        AmountRow(
+                          'الرصيد',
+                          balanceText(i.balance.quantity, unit, i.conversion),
+                          bold: true,
+                          key: const ValueKey('item-balance'),
+                        ),
+                        AmountRow(
+                          'الحد الأدنى',
+                          i.minimum == null
+                              ? 'غير محدد'
+                              : usageText(i.minimum!, unit),
+                          key: const ValueKey('item-minimum'),
+                        ),
+                        if (i.conversion != null)
+                          Text(
+                            '1 ${i.conversion!.purchaseUnitAr} = ${i.conversion!.usagePerPurchase.toDecimalString()} ${unit.labelAr}',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            FilledButton(
+                              key: const ValueKey('stocktake'),
+                              onPressed: () => dialog(
+                                StocktakeDialog(
+                                  repo: repo,
+                                  stockKey: widget.stockKey,
+                                  unit: unit,
+                                ),
+                              ),
+                              child: const Text('جرد'),
+                            ),
+                            OutlinedButton(
+                              key: const ValueKey('set-minimum'),
+                              onPressed: () => dialog(
+                                MinimumDialog(
+                                  repo: repo,
+                                  stockKey: widget.stockKey,
+                                  unit: unit,
+                                  initial: i.minimum,
+                                ),
+                              ),
+                              child: const Text('الحد الأدنى'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text('سجل الحركات', style: theme.textTheme.titleMedium),
+                if (history.isEmpty) const Text('لا حركات.'),
+                for (final r in history.reversed)
+                  Card(
+                    key: ValueKey('history-${r.seq}'),
+                    child: ListTile(
+                      dense: true,
+                      title: Text(
+                        '${movementKindAr(r.movement)} · ${r.movement.quantity > 0 ? '+' : ''}${usageText(r.movement.quantity, unit)}',
+                        style: reversed.contains(r.movement.id)
+                            ? const TextStyle(
+                                decoration: TextDecoration.lineThrough,
+                              )
+                            : null,
+                      ),
+                      subtitle: Text(
+                        [
+                          dayText(r.date),
+                          referenceText(r.movement),
+                          if (r.movement.note.isNotEmpty) r.movement.note,
+                        ].join(' · '),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+}
+
+class StocktakeDialog extends StatefulWidget {
+  const StocktakeDialog({
+    required this.repo,
+    required this.stockKey,
+    required this.unit,
+    super.key,
+  });
+  final StockRepository repo;
+  final StockKey stockKey;
+  final UsageUnit unit;
+  @override
+  State<StocktakeDialog> createState() => _StocktakeDialogState();
+}
+
+class _StocktakeDialogState extends MoneyFormState<StocktakeDialog> {
+  @override
+  Future<void> save() => widget.repo.stocktake(
+    widget.stockKey,
+    widget.unit,
+    quantityInput(c('stocktake-count').text, widget.unit, 'العدد الفعلي'),
+  );
+
+  @override
+  Widget build(BuildContext context) => dialog('جرد', 'save-stocktake', [
+    const Text(
+      'أدخل الموجود فعلاً. يُسجَّل الفرق حركة تسوية ولا يُمحى أي سجل.',
+    ),
+    field(
+      'stocktake-count',
+      'العدد الفعلي (${widget.unit.labelAr})',
+      keyboard: const TextInputType.numberWithOptions(decimal: true),
+    ),
+  ]);
+}
+
+class MinimumDialog extends StatefulWidget {
+  const MinimumDialog({
+    required this.repo,
+    required this.stockKey,
+    required this.unit,
+    required this.initial,
+    super.key,
+  });
+  final StockRepository repo;
+  final StockKey stockKey;
+  final UsageUnit unit;
+  final int? initial;
+  @override
+  State<MinimumDialog> createState() => _MinimumDialogState();
+}
+
+class _MinimumDialogState extends MoneyFormState<MinimumDialog> {
+  @override
+  void initState() {
+    super.initState();
+    final i = widget.initial;
+    if (i != null) {
+      c('minimum-value').text = usageText(i, widget.unit).split(' ').first;
+    }
+  }
+
+  @override
+  Future<void> save() {
+    final text = c('minimum-value').text.trim();
+    return widget.repo.setMinimum(
+      widget.stockKey,
+      widget.unit,
+      text.isEmpty ? null : quantityInput(text, widget.unit, 'الحد الأدنى'),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => dialog('الحد الأدنى', 'save-minimum', [
+    field(
+      'minimum-value',
+      'الحد الأدنى (${widget.unit.labelAr})',
+      keyboard: const TextInputType.numberWithOptions(decimal: true),
+      helper: 'اتركه فارغاً لإلغاء الحد',
+    ),
+  ]);
+}
+
+/// «فاتورة شراء» (#88): supplier, number, date and lines in purchase units.
+class PurchaseInvoicePage extends StatefulWidget {
+  const PurchaseInvoicePage({required this.db, super.key});
+  final AppDatabase db;
+  @override
+  State<PurchaseInvoicePage> createState() => _PurchaseInvoicePageState();
+}
+
+class _Line {
+  final material = TextEditingController();
+  final colour = TextEditingController();
+  final count = TextEditingController();
+  void dispose() {
+    material.dispose();
+    colour.dispose();
+    count.dispose();
+  }
+}
+
+class _PurchaseInvoicePageState extends State<PurchaseInvoicePage> {
+  late final repo = StockRepository(widget.db);
+  final supplier = TextEditingController();
+  final number = TextEditingController();
+  final date = TextEditingController(text: dayText(DateTime.now()));
+  final lines = [_Line()];
+  String? error;
+  bool busy = false;
+
+  @override
+  void dispose() {
+    supplier.dispose();
+    number.dispose();
+    date.dispose();
+    for (final l in lines) {
+      l.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final parsed = [
+        for (final (i, l) in lines.indexed)
+          InvoiceLine(
+            l.material.text,
+            l.colour.text,
+            quantityInput(l.count.text, UsageUnit.piece, 'كمية السطر ${i + 1}'),
+          ),
+      ];
+      await repo.purchase(
+        supplier: supplier.text,
+        number: number.text,
+        date: receiptMoment(dayInput(date.text, 'التاريخ'), DateTime.now()),
+        lines: parsed,
+      );
+      if (mounted) Navigator.pop(context, true);
+    } on FormatException catch (e) {
+      if (mounted) setState(() => error = e.message);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('فاتورة شراء')),
+    body: ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        TextField(
+          key: const ValueKey('purchase-supplier'),
+          controller: supplier,
+          decoration: const InputDecoration(labelText: 'المورد'),
+        ),
+        TextField(
+          key: const ValueKey('purchase-number'),
+          controller: number,
+          decoration: const InputDecoration(labelText: 'رقم الفاتورة'),
+        ),
+        DateField(
+          controller: date,
+          label: 'التاريخ',
+          fieldKey: 'purchase-date',
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'الكمية بوحدة الشراء (عمود، علبة، لوح) حسب تحويل الوحدات في إعدادات الورشة.',
+        ),
+        for (final (i, l) in lines.indexed)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Column(
+                children: [
+                  TextField(
+                    key: ValueKey('line-$i-material'),
+                    controller: l.material,
+                    decoration: InputDecoration(
+                      labelText: 'كود المادة (سطر ${i + 1})',
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: ValueKey('line-$i-colour'),
+                          controller: l.colour,
+                          decoration: const InputDecoration(labelText: 'اللون'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          key: ValueKey('line-$i-count'),
+                          controller: l.count,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'الكمية',
+                          ),
+                        ),
+                      ),
+                      if (lines.length > 1)
+                        IconButton(
+                          tooltip: 'حذف السطر',
+                          onPressed: () =>
+                              setState(() => lines.removeAt(i).dispose()),
+                          icon: const Icon(Icons.close),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            key: const ValueKey('add-line'),
+            onPressed: () => setState(() => lines.add(_Line())),
+            icon: const Icon(Icons.add),
+            label: const Text('سطر آخر'),
+          ),
+        ),
+        if (error != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              error!,
+              key: const ValueKey('purchase-error'),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        FilledButton(
+          key: const ValueKey('save-purchase'),
+          onPressed: busy ? null : save,
+          child: const Text('حفظ الفاتورة'),
+        ),
+      ],
+    ),
+  );
+}
