@@ -2218,3 +2218,133 @@ Windows and review before merging to main.** Branch `claude/app-work`
    stage, order quote PDF (check Arabic shaping per item), production for
    the whole order (all designs pre-selected), backup + restore.
 3. Phone width: orders reachable from «المزيد».
+
+## Claude — order money and stock (AGENT-012) — 2026-12-11
+
+Branch `agent/finance-stock` from `claude/app-work` (pushed, **not merged**;
+waiting for review). Two commits: part A `366d2cf` (order money), part B
+`11912fb` (stock). No new package.
+
+### Schema and backup
+- Schema **7** (one step 6→7 that only ADDS tables). Part B is folded into
+  7 because part A is not merged yet.
+  - Part A (drift tables): `order_agreed_totals`, `order_receipts`
+    (receipts and reversals; only the cheque status fields are ever
+    updated), `order_expenses`.
+  - Part B (raw SQL, like the production tables): `purchase_invoices`,
+    `stock_movements` (engine `StockMovement` as JSON, `seq` order, date),
+    `stock_minimums` (the only mutable stock rows: an owner setting).
+- Backup format **7** adds `finance` and `stock`, both parsed strictly
+  before anything is written (exact keys, ids, references, converted
+  amounts recomputed from the stored rate, one reversal per row, returned
+  cheque must be reversed, ledger rebuilt through `StockLedger`, each cut
+  job's net consumption = its plans when confirmed, 0 otherwise or for jobs
+  confirmed before the ledger existed). Files of versions 1–6 are refused
+  with an Arabic message when money or stock rows exist.
+
+### Files
+- Data: `finance_repository.dart`, `stock_repository.dart` (new);
+  `database.dart`, `backup_service.dart`, `production_repository.dart`
+  (`confirm` appends `consumptionFromPlans` in the same transaction; new
+  `unconfirm`), `order_repository.dart` (an order with money rows cannot be
+  deleted), `order_quote_repository.dart` (a quote in another currency is
+  refused once receipts/expenses exist).
+- Documents: `documents/finance_pdf.dart` (receipt voucher, statement).
+- Screens: `features/finance/` (order page «الدفعات» section, dialogs,
+  الديون، كشف الحساب، الشيكات، الخزنة), `features/stock/stock_pages.dart`
+  (المخزن، صفحة المادة، فاتورة شراء، جرد، الحد الأدنى). Entry: the new menu
+  (wallet icon) on «الطلبيات»; «كشف حساب الزبون» on the order page;
+  «إلغاء تأكيد القص (تعديل)» on the cut tab after confirmation.
+- Tests: `finance_test.dart` (8), `finance_ui_test.dart` (3),
+  `stock_test.dart` (7), `stock_ui_test.dart` (1); `orders_test.dart` now
+  expects `backupFormatVersion` / `db.schemaVersion`; the cut confirmation
+  UI test also checks the ledger deduction and the undo.
+
+### Decisions (and why)
+- The order currency is the agreed total's currency. Receipts and expenses
+  need an agreed total first; a USD receipt on a SYP order (or the
+  reverse) needs the day's rate, and the converted amount is stored with
+  it and never recomputed. A later quote or manual total in another
+  currency is refused once rows exist, so stored conversions stay valid.
+- Agreed total = latest issued (not deleted) order quote; manual total only
+  when there is no quote (latest manual row wins, history kept).
+- Profit = quote total − tax − item costs (engine `Quote.profit`) −
+  expenses; shown as unknown when the quote has no costs.
+- «للمالك فقط» is a separate collapsible section on the order page. There
+  are no user roles yet (out of scope), so anyone holding the device can
+  open it; no customer document or share text contains cost, expenses or
+  profit (tested on the PDF text).
+- Cashbox: cash and transfer receipts on their date; cheques only on the
+  day they are marked «صُرف»; reversals leave the cashbox only when the
+  original entered it; every expense is assumed paid from the cashbox.
+  One block per currency, never added together; days are local.
+- Share: `printing`'s `Printing.sharePdf` (already a dependency) instead
+  of adding `share_plus`. On Android/iOS this opens the system share sheet
+  (the owner picks WhatsApp). On **Windows it only saves the PDF and opens
+  it**, so the short balance text is also copied to the clipboard.
+- Cut deduction uses only new bars (`consumptionFromPlans`); offcuts stay
+  in their own store. Confirming twice returns early, so nothing is
+  deducted twice. «إلغاء تأكيد القص» appends exact reversals, returns used
+  offcuts, removes produced offcuts and clears the marks so the plan can be
+  rebuilt; it is refused when another plan already uses a produced offcut.
+- Purchase lines are entered in purchase units (عمود، علبة، لوح) through
+  `receiptFromPurchase`; a material without a conversion is refused with
+  «لا يوجد تحويل وحدات للمادة … أضفه في إعدادات الورشة».
+
+### Limits
+- Material codes are typed (no picker from the catalogue yet).
+- No user roles; no edit of a purchase invoice (a mistake is fixed with a
+  stocktake adjustment for now, not with an invoice reversal screen).
+- Cheque «صُرف» date is the day it is marked, not a typed date.
+- Statement and receipt PDFs were checked as extracted text only, not
+  visually or on a printer.
+
+### Checks (Linux, Flutter 3.44.8 / Dart 3.12.2) — literal last lines
+- `dart format --set-exit-if-changed lib test`:
+  `Formatted 79 files (0 changed) in 0.65 seconds.`
+- `flutter analyze --no-pub`: `No issues found! (ran in 1.2s)`
+- `flutter test --no-pub`: `00:43 +133: All tests passed!`
+  (114 before this branch; part A alone: `00:43 +125: All tests passed!`)
+- Engine `dart test` (packages/pvc_engine, untouched):
+  `00:01 +249: All tests passed!`
+- Upgrade trial on a **file database made by the previous code** (schema 6,
+  built at `9ff8b4c` with designs, a saved quote, a customer, an order with
+  two designs and an order quote, settings, an offcut and a confirmed cut
+  job), opened as a copy with this branch:
+  ```
+  user_version: 7
+  section designs unchanged: true
+  section catalogue unchanged: true
+  section production unchanged: true
+  section templates unchanged: true
+  section quotes unchanged: true
+  section orders unchanged: true
+  section orderQuotes unchanged: true
+  finance empty: true, stock empty: true
+  agreed from old quote: 46500
+  remaining after receipt: 36500
+  legacy confirmed job re-confirmed, stock rows: 0
+  F balance after 2 bars: 13000
+  original file untouched size: 106496
+  ```
+  (temporary test files, not committed).
+
+### NOT run
+- **Windows**: no build, no run, and no trial on a copy of the owner's real
+  database (this was done in a Linux cloud container without Windows or the
+  owner's files). Android/iOS: not run. Printer: not used. The share sheet
+  and the PDF preview were not opened on any device.
+
+### For the reviewer / owner on Windows
+1. Copy the owner database, run the app: it should open as schema 7 with
+   designs, orders, quotes, offcuts and cut plans unchanged.
+2. Order page: «قبض دفعة» in SYP and in USD (asks the rate), cheque with
+   number/bank/due date, «سند القبض PDF» (Arabic shaping, amount in
+   words), reversal with a reason (receipt crossed out, remaining back).
+3. الديون → كشف الحساب → PDF and «مشاركة»: on Windows the PDF opens and the
+   balance text is in the clipboard; check that this is acceptable.
+4. الشيكات (صُرف / رُدّ) and الخزنة for today.
+5. المخزن: فاتورة شراء (one material with a conversion, one without),
+   confirm a cut for an order, check the bars are deducted once, then
+   «إلغاء تأكيد القص» and check the balance returns; جرد and الحد الأدنى.
+6. Backup then restore; and phone width (390 px) for these screens.
