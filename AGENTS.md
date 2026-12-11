@@ -6,13 +6,18 @@ Android and iOS. Web is a preview target. Full scope is tracked in PLAN.md; do n
 claim the whole product is finished when only a phase is delivered.
 
 ## Collaboration
-- Codex owns apps/pvc_diamond (UI, persistence, documents, platform integration).
-- Claude owns packages/pvc_engine (pure Dart geometry, formulas, BOM and cutting).
+- Owner decision (2026-12-11): Claude also works on apps/pvc_diamond while
+  Codex is unavailable. Codex tests and reviews Claude's app changes on
+  Windows before they are merged to main.
+- Default split: Codex owns apps/pvc_diamond (UI, persistence, documents,
+  platform integration); Claude owns packages/pvc_engine (pure Dart geometry,
+  formulas, BOM and cutting).
 - Shared contracts live in packages/pvc_engine/lib/src/models.dart. Propose a
   contract change in docs/handoff.md before breaking an existing consumer.
 - Use separate Git branches AND separate working directories for simultaneous
   edits. Never switch branches underneath another running agent.
-- No shared remote exists until one is explicitly configured. Do not push/deploy.
+- Shared remote: GitHub eymenelneccar/pvc. Work on branches; main changes
+  only after review. Do not deploy.
 - Keep docs/handoff.md current with changed paths, checks, limitations and next task.
 - Review each other's changes and run checks before integrating. Do not invent
   evidence of the other agent's review.

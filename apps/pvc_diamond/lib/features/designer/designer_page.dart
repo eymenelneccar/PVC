@@ -16,6 +16,7 @@ import '../../data/storage.dart';
 import '../../documents/cut_sheet_pdf.dart';
 import '../../documents/cut_sheet_preview_page.dart';
 import '../library/saved_designs_page.dart';
+import '../orders/orders_page.dart';
 import 'calculation_panel.dart';
 import 'design_state.dart';
 import 'templates_page.dart';
@@ -566,6 +567,18 @@ class _DesignerPageState extends State<DesignerPage> {
           'في تعديلات على «${_savedTitle ?? 'تصميم جديد'}» لم تُحفظ. تكمل بدون حفظها؟',
       action: 'تجاهل التعديلات',
       danger: true,
+    );
+  }
+
+  Future<void> _openOrders() async {
+    final storage = widget.storage;
+    if (storage == null) {
+      _toast('الطلبيات غير متاحة في معاينة المتصفح.');
+      return;
+    }
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => OrdersPage(storage: storage)),
     );
   }
 
@@ -1165,6 +1178,13 @@ class _DesignerPageState extends State<DesignerPage> {
             onPressed: _openTemplates,
             icon: const Icon(Icons.bookmarks_outlined),
           ),
+          if (!phone)
+            IconButton(
+              key: const ValueKey('orders'),
+              tooltip: 'الطلبيات والزبائن',
+              onPressed: _openOrders,
+              icon: const Icon(Icons.assignment_outlined),
+            ),
           IconButton(
             key: const ValueKey('library'),
             tooltip: 'المحفوظات',
@@ -1191,9 +1211,17 @@ class _DesignerPageState extends State<DesignerPage> {
               onSelected: (v) => switch (v) {
                 'pdf' => _openCutSheet(),
                 'templates' => _openTemplates(),
+                'orders' => _openOrders(),
                 _ => _newDesign(),
               },
               itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'orders',
+                  child: ListTile(
+                    leading: Icon(Icons.assignment_outlined),
+                    title: Text('الطلبيات والزبائن'),
+                  ),
+                ),
                 PopupMenuItem(
                   value: 'pdf',
                   child: ListTile(

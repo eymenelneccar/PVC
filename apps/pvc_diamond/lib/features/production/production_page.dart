@@ -49,6 +49,7 @@ class ProductionPage extends StatefulWidget {
     this.currentSavedId,
     this.glassSpec,
     this.currentTitle,
+    this.initialSelection,
     super.key,
   });
   final CatalogueRepository catalogueRepository;
@@ -58,6 +59,10 @@ class ProductionPage extends StatefulWidget {
   final int? currentSavedId;
   final String? glassSpec;
   final String? currentTitle;
+
+  /// Other saved designs to cut together with the current one (an order's
+  /// designs). Overrides the selection remembered for the current design.
+  final Set<int>? initialSelection;
   @override
   State<ProductionPage> createState() => _ProductionPageState();
 }
@@ -99,10 +104,15 @@ class _ProductionPageState extends State<ProductionPage> {
                 ? ''
                 : await repository.glassSpec(widget.currentSavedId!)),
       };
-      final context = widget.currentSavedId == null
+      final context =
+          widget.initialSelection != null || widget.currentSavedId == null
           ? null
           : await repository.record('selection:${widget.currentSavedId}');
-      if (context != null) {
+      if (widget.initialSelection case final ids?) {
+        selected
+          ..clear()
+          ..addAll(ids);
+      } else if (context != null) {
         selected
           ..clear()
           ..addAll((context['ids'] as List).cast<int>());

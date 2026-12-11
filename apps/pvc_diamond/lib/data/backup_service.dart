@@ -1,4 +1,6 @@
 import 'quote_repository.dart';
+import 'order_repository.dart';
+import 'order_quote_repository.dart';
 import 'production_repository.dart';
 import 'template_repository.dart';
 import 'package:drift/drift.dart' show Value;
@@ -14,8 +16,10 @@ import 'design_repository.dart';
 
 const backupFormat = 'pvc-diamond-backup';
 
-/// 5 adds immutable issued quotes. Files of versions 1–4 still restore.
-const backupFormatVersion = 5;
+/// 5 adds immutable issued quotes; 6 adds customers, orders and order
+/// quotes. Files of versions 1–5 still restore (only when no orders exist,
+/// because their design ids may not match the orders).
+const backupFormatVersion = 6;
 
 /// One backup file on disk.
 class BackupFile {
@@ -56,6 +60,8 @@ class BackupService {
         'production': await ProductionRepository(_db).exportState(),
         'templates': await TemplateRepository(_db).exportRows(),
         'quotes': await QuoteRepository(_db).exportRows(),
+        'orders': await OrderRepository(_db).exportRows(),
+        'orderQuotes': await OrderQuoteRepository(_db).exportRows(),
         'designs': [
           for (final r in rows)
             {
@@ -191,8 +197,23 @@ class BackupService {
         ),
       );
     }
+    OrderRows? orderRows;
+    List<OrderQuotesCompanion>? orderQuotes;
+    if (version >= 6) {
+      orderRows = OrderRepository.parseRows(header['orders'], ids);
+      orderQuotes = OrderQuoteRepository.parseRows(
+        header['orderQuotes'],
+        orderRows.orderIds,
+      );
+    } else if ((await OrderRepository(_db).orders()).isNotEmpty) {
+      throw const FormatException(
+        'هذه النسخة أقدم من الطلبيات ولا تحتويها؛ استعادتها تحذف ربط الطلبيات بالتصاميم.',
+      );
+    }
     await create(label: 'before-restore');
     await _db.transaction(() async {
+      await OrderQuoteRepository(_db).clear();
+      await OrderRepository(_db).clear();
       await _db.delete(_db.savedDesigns).go();
       await _db.batch((b) => b.insertAll(_db.savedDesigns, rows));
       if (catalogue != null) await CatalogueRepository(_db).save(catalogue);
@@ -202,6 +223,10 @@ class BackupService {
       }
       if (templates != null) {
         await TemplateRepository(_db).restoreRows(templates);
+      }
+      if (orderRows != null) await OrderRepository(_db).insertRows(orderRows);
+      if (orderQuotes != null) {
+        await OrderQuoteRepository(_db).insertRows(orderQuotes);
       }
     });
     return rows.length;

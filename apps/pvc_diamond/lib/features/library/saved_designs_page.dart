@@ -1,3 +1,4 @@
+import '../../data/order_repository.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
@@ -66,6 +67,14 @@ class _SavedDesignsPageState extends State<SavedDesignsPage> {
   }
 
   Future<void> _delete(DesignSummary d) async {
+    final used = await OrderRepository(
+      widget.storage.repository.db,
+    ).ordersUsingDesign(d.id);
+    if (!mounted) return;
+    if (used.isNotEmpty) {
+      _toast('«${d.title}» مستعمل في طلبية؛ أزله من الطلبية أولاً.');
+      return;
+    }
     final ok = await confirm(
       context,
       title: 'حذف «${d.title}»؟',
@@ -88,7 +97,7 @@ class _SavedDesignsPageState extends State<SavedDesignsPage> {
       context,
       title: 'استرجاع نسخة ${formatDate(b.createdAt)}؟',
       message:
-          'ستُستبدل التصاميم الحالية بـ ${b.designCount} تصميم من هذه النسخة، وكذلك الكتالوج وإعدادات الورشة ومخزون البواقي وخطط القص وتأشير القطع والقوالب وعروض الأسعار، إذا كانت موجودة في النسخة. '
+          'ستُستبدل التصاميم الحالية بـ ${b.designCount} تصميم من هذه النسخة، وكذلك الكتالوج وإعدادات الورشة ومخزون البواقي وخطط القص وتأشير القطع والقوالب وعروض الأسعار والزبائن والطلبيات، إذا كانت موجودة في النسخة. '
           'قبل الاسترجاع تُحفظ نسخة احتياطية تلقائية من الوضع الحالي.',
       action: 'استرجاع',
     );

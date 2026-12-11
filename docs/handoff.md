@@ -2168,3 +2168,53 @@ independent of `claude/inventory-engine`). New `lib/src/door.dart`
 ### Checks (Linux, Dart 3.12.2)
 - Format clean; `dart analyze`: No issues found!; `dart test`: all passed
   (220 on main + 12 new). Flutter not run (no app change).
+
+## Claude — customers, orders, one quote per order (CLAUDE-011) — 2026-12-11
+
+Owner: Claude works on the app while Codex is away; **Codex: please test on
+Windows and review before merging to main.** Branch `claude/app-work`
+(also contains CLAUDE-009 stock and CLAUDE-010 doors).
+
+### What changed (app)
+- `database.dart` schema 6: `customers`, `orders` (stage in
+  `orderStages`: quote/approved/production/installed/closed), `order_items`
+  (orderId → cascade, designId → saved_designs, position, location; unique
+  order+design), `order_quotes` (immutable, soft delete). Migration 5→6
+  creates the four tables only.
+- `order_repository.dart`: customers CRUD + search; orders CRUD + search +
+  item count; add designs, location, move, remove; deletion guards (customer
+  with orders, order with issued quote, design used in an order — the
+  library now explains this instead of failing); backup export/strict parse.
+- `pricing_models.dart`: `priceItems(fields, items, extras)` is now the
+  single pricing path; `QuoteInput.calculate` delegates to it unchanged
+  (all existing quote tests pass).
+- `order_quote_repository.dart` + `documents/order_quote_pdf.dart`: one
+  quote for the whole order, per-item fixed price / cost, frozen design
+  snapshots, versions; PDF has a drawing + size + qty + price per item,
+  services, totals, tafqeet, no cost/profit.
+- Screens `features/orders/`: الطلبيات (search, new order with new/existing
+  customer), الزبائن, the order page (customer card, stage, items with
+  location and order, add saved designs, «عرض سعر للطلبية كاملة»,
+  «المواد والقص للطلبية كاملة» → `ProductionPage(initialSelection:)`).
+  Entry: designer app bar (wide) / «المزيد» menu (phone).
+- `PricingEditor(perItemPrices:)` hides the single price/cost fields.
+- Backup format 6 adds `orders` and `orderQuotes`; v1–v5 files restore only
+  when no orders exist (their design ids may not match), with an Arabic
+  refusal. Restore clears order quotes/orders before replacing designs.
+
+### Checks (Linux, Flutter 3.44.8 / Dart 3.12.2)
+- `dart format --set-exit-if-changed lib test`: 0 changed.
+- `flutter analyze --no-pub`: No issues found!
+- `flutter test --no-pub`: +114 All tests passed (7 new: orders_test 5,
+  orders_ui_test 2). Two existing tests now expect `backupFormatVersion`
+  / `db.schemaVersion` instead of the literal 5.
+- Engine `dart test`: +249 passed.
+- NOT done: Windows build/run, owner DB migration, printer, Android.
+
+### For Codex (Windows review)
+1. Copy the owner DB, run the app: migration to user_version 6; designs,
+   catalogue, offcuts, quotes intact.
+2. Orders flow: new customer + order, add 2–3 saved designs, location,
+   stage, order quote PDF (check Arabic shaping per item), production for
+   the whole order (all designs pre-selected), backup + restore.
+3. Phone width: orders reachable from «المزيد».

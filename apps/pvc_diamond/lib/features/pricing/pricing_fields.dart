@@ -8,8 +8,13 @@ class PricingEditor extends StatefulWidget {
     this.ownerFields = const [],
     this.onChanged,
     this.invalid = const {},
+    this.perItemPrices = false,
     super.key,
   });
+
+  /// An order quote: the final price and cost are entered per design, so the
+  /// single «السعر النهائي» and «تكلفة الوحدة» fields are hidden.
+  final bool perItemPrices;
 
   /// Keys of required fields that are empty (shown with an error).
   final Set<String> invalid;
@@ -100,7 +105,9 @@ class _PricingEditorState extends State<PricingEditor> {
         field('areaPrice', 'سعر المتر المربع'),
         field('minimumArea', 'الحد الأدنى للمساحة م² (اختياري)'),
       ],
-      if (widget.fields['method'] == 'fixed' && widget.quote)
+      if (widget.fields['method'] == 'fixed' &&
+          widget.quote &&
+          !widget.perItemPrices)
         field('fixedPrice', 'السعر النهائي للوحدة'),
       if (!widget.quote && widget.fields['method'] == 'cost') ...[
         field('overhead', 'نسبة المصاريف ٪'),
@@ -112,7 +119,8 @@ class _PricingEditorState extends State<PricingEditor> {
           title: const Text('لصاحب الورشة'),
           childrenPadding: const EdgeInsets.all(12),
           children: [
-            field('cost', 'تكلفة الوحدة (اختياري إلا عند التسعير بالتكلفة)'),
+            if (!widget.perItemPrices)
+              field('cost', 'تكلفة الوحدة (اختياري إلا عند التسعير بالتكلفة)'),
             if (widget.fields['method'] == 'cost') ...[
               field('overhead', 'نسبة المصاريف ٪'),
               field('profit', 'نسبة الربح ٪'),

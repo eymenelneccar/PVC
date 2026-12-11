@@ -254,85 +254,113 @@ class QuoteInput {
     title: j['title'] as String,
     extras: [for (final e in j['extras'] as List) readFields(e)],
   );
-  Quote calculate() {
-    validatePricingSettings(fields);
-    if (extras.any(
-      (e) =>
-          (e['description'] ?? '').trim().isEmpty ||
-          (e['description'] ?? '').length > 200,
-    )) {
-      throw const FormatException('أدخل وصفاً لكل خدمة (حتى 200 حرف).');
-    }
-    final f = fields;
-    final currency = Currency.values.byName(f['currency']!);
-    final priceCurrency = Currency.values.byName(f['priceCurrency']!);
-    final costCurrency = Currency.values.byName(f['costCurrency']!);
-    Money price(String? text, Currency c, String label) =>
-        Money(c, decimalInput(text, c == Currency.usd ? 2 : 0, label)!);
-    final cost = (f['cost'] ?? '').trim().isEmpty
-        ? null
-        : price(f['cost'], costCurrency, 'التكلفة');
-    final PricingMethod method = switch (f['method']) {
-      'area' => AreaPricing(
-        pricePerSquareMetre: price(f['areaPrice'], priceCurrency, 'سعر المتر'),
-        minimumAreaMm2: decimalInput(
-          f['minimumArea'],
-          6,
-          'الحد الأدنى للمساحة',
-          optional: true,
-        ),
-      ),
-      'cost' => CostPlusPricing(
-        overheadBp: decimalInput(f['overhead'], 2, 'نسبة المصاريف')!,
-        profitBp: decimalInput(f['profit'], 2, 'نسبة الربح')!,
-      ),
-      _ => FixedPricing(
-        unitPrice: price(f['fixedPrice'], priceCurrency, 'السعر النهائي'),
-      ),
-    };
-    final Discount? discount = switch (f['discountType']) {
-      'amount' => AmountDiscount(
-        price(f['discountValue'], currency, 'مبلغ الخصم'),
-      ),
-      'percent' => PercentDiscount(
-        decimalInput(f['discountValue'], 2, 'نسبة الخصم')!,
-      ),
-      _ => null,
-    };
-    final rate = decimalInput(f['rate'], 3, 'سعر الصرف', optional: true);
-    return buildQuote(
-      currency: currency,
-      items: [
-        PricingItem(
-          description: title,
-          quantity: design.design.quantity,
-          method: method,
-          areaMm2: design.design.widthMm * design.design.heightMm,
-          unitCost: cost,
-        ),
-      ],
-      extras: [
-        for (final e in extras)
-          ExtraLine(
-            description: e['description'] ?? '',
-            quantity: decimalInput(e['quantity'], 0, 'عدد الخدمة')!,
-            unitPrice: price(e['price'], priceCurrency, 'سعر الخدمة'),
-            unitCost: (e['cost'] ?? '').isEmpty
-                ? null
-                : price(e['cost'], costCurrency, 'تكلفة الخدمة'),
-          ),
-      ],
-      discount: discount,
-      taxBp: f['taxEnabled'] == 'true'
-          ? decimalInput(f['tax'], 2, 'نسبة الضريبة')
-          : null,
-      roundTotalToMinor: decimalInput(
-        f['roundStep'],
-        currency == Currency.usd ? 2 : 0,
-        'خطوة التقريب',
+  Quote calculate() => priceItems(fields, [
+    PriceableItem(
+      description: title,
+      quantity: design.design.quantity,
+      areaMm2: design.design.widthMm * design.design.heightMm,
+      cost: fields['cost'],
+      fixedPrice: fields['fixedPrice'],
+    ),
+  ], extras);
+}
+
+/// One priced line: a design (with its own cost/fixed price when the method
+/// needs one) before the quote is built.
+class PriceableItem {
+  const PriceableItem({
+    required this.description,
+    required this.quantity,
+    required this.areaMm2,
+    this.cost,
+    this.fixedPrice,
+  });
+  final String description;
+  final int quantity;
+  final int areaMm2;
+  final String? cost;
+  final String? fixedPrice;
+}
+
+/// The only pricing calculation for issued quotes: [f] holds the pricing
+/// settings, [items] the designs, [extras] the services.
+Quote priceItems(Fields f, List<PriceableItem> items, List<Fields> extras) {
+  validatePricingSettings(f);
+  if (extras.any(
+    (e) =>
+        (e['description'] ?? '').trim().isEmpty ||
+        (e['description'] ?? '').length > 200,
+  )) {
+    throw const FormatException('أدخل وصفاً لكل خدمة (حتى 200 حرف).');
+  }
+  final currency = Currency.values.byName(f['currency']!);
+  final priceCurrency = Currency.values.byName(f['priceCurrency']!);
+  final costCurrency = Currency.values.byName(f['costCurrency']!);
+  Money price(String? text, Currency c, String label) =>
+      Money(c, decimalInput(text, c == Currency.usd ? 2 : 0, label)!);
+  Money? costOf(String? text) =>
+      (text ?? '').trim().isEmpty ? null : price(text, costCurrency, 'التكلفة');
+  PricingMethod methodFor(PriceableItem item) => switch (f['method']) {
+    'area' => AreaPricing(
+      pricePerSquareMetre: price(f['areaPrice'], priceCurrency, 'سعر المتر'),
+      minimumAreaMm2: decimalInput(
+        f['minimumArea'],
+        6,
+        'الحد الأدنى للمساحة',
         optional: true,
       ),
-      rate: rate == null ? null : ExchangeRate(sypPerUsdMilli: rate),
-    );
-  }
+    ),
+    'cost' => CostPlusPricing(
+      overheadBp: decimalInput(f['overhead'], 2, 'نسبة المصاريف')!,
+      profitBp: decimalInput(f['profit'], 2, 'نسبة الربح')!,
+    ),
+    _ => FixedPricing(
+      unitPrice: price(item.fixedPrice, priceCurrency, 'السعر النهائي'),
+    ),
+  };
+  final Discount? discount = switch (f['discountType']) {
+    'amount' => AmountDiscount(
+      price(f['discountValue'], currency, 'مبلغ الخصم'),
+    ),
+    'percent' => PercentDiscount(
+      decimalInput(f['discountValue'], 2, 'نسبة الخصم')!,
+    ),
+    _ => null,
+  };
+  final rate = decimalInput(f['rate'], 3, 'سعر الصرف', optional: true);
+  return buildQuote(
+    currency: currency,
+    items: [
+      for (final item in items)
+        PricingItem(
+          description: item.description,
+          quantity: item.quantity,
+          method: methodFor(item),
+          areaMm2: item.areaMm2,
+          unitCost: costOf(item.cost),
+        ),
+    ],
+    extras: [
+      for (final e in extras)
+        ExtraLine(
+          description: e['description'] ?? '',
+          quantity: decimalInput(e['quantity'], 0, 'عدد الخدمة')!,
+          unitPrice: price(e['price'], priceCurrency, 'سعر الخدمة'),
+          unitCost: (e['cost'] ?? '').isEmpty
+              ? null
+              : price(e['cost'], costCurrency, 'تكلفة الخدمة'),
+        ),
+    ],
+    discount: discount,
+    taxBp: f['taxEnabled'] == 'true'
+        ? decimalInput(f['tax'], 2, 'نسبة الضريبة')
+        : null,
+    roundTotalToMinor: decimalInput(
+      f['roundStep'],
+      currency == Currency.usd ? 2 : 0,
+      'خطوة التقريب',
+      optional: true,
+    ),
+    rate: rate == null ? null : ExchangeRate(sypPerUsdMilli: rate),
+  );
 }

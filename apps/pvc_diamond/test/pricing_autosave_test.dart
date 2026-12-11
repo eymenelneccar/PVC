@@ -182,7 +182,7 @@ void main() {
       final doc =
           jsonDecode(await File(file.path).readAsString())
               as Map<String, dynamic>;
-      expect(doc['version'], 5);
+      expect(doc['version'], backupFormatVersion);
       await repo.softDelete(q2.row.id);
       expect((await repo.list(id)).length, 1);
       await backups.restore(file.path);
@@ -239,7 +239,7 @@ void main() {
             .data
             .values
             .single,
-        5,
+        db.schemaVersion,
       );
       await db.close();
       await dir.delete(recursive: true);

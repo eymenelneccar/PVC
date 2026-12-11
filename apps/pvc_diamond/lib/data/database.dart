@@ -51,7 +51,76 @@ class SavedQuotes extends Table {
   ];
 }
 
-@DriftDatabase(tables: [SavedDesigns, LayoutTemplates, SavedQuotes])
+/// A customer of the workshop (plan #16).
+class Customers extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text().withLength(min: 1, max: 120)();
+  TextColumn get phone => text().withLength(max: 40)();
+  TextColumn get address => text().withLength(max: 200)();
+  TextColumn get notes => text().withLength(max: 1000)();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+}
+
+/// A customer's order (plan #18): several saved designs quoted and cut
+/// together. [stage] is one of [orderStages].
+class Orders extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get customerId => integer().references(Customers, #id)();
+  TextColumn get title => text().withLength(min: 1, max: 120)();
+  TextColumn get stage => text()();
+  TextColumn get notes => text().withLength(max: 1000)();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+}
+
+/// One saved design in an order, with where it goes («صالون»).
+class OrderItems extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get orderId =>
+      integer().references(Orders, #id, onDelete: KeyAction.cascade)();
+  IntColumn get designId => integer().references(SavedDesigns, #id)();
+  IntColumn get position => integer()();
+  TextColumn get location => text().withLength(max: 120)();
+  @override
+  List<Set<Column>> get uniqueKeys => [
+    {orderId, designId},
+  ];
+}
+
+/// Immutable issued quotes for a whole order; only soft deletion is mutable.
+class OrderQuotes extends Table {
+  TextColumn get id => text()();
+  TextColumn get rootId => text()();
+  IntColumn get version => integer()();
+  IntColumn get orderId => integer()();
+  TextColumn get inputJson => text()();
+  TextColumn get resultJson => text()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+  @override
+  Set<Column> get primaryKey => {id};
+  @override
+  List<Set<Column>> get uniqueKeys => [
+    {rootId, version},
+  ];
+}
+
+/// Order stages in workflow order (plan #81).
+const orderStages = ['quote', 'approved', 'production', 'installed', 'closed'];
+
+@DriftDatabase(
+  tables: [
+    SavedDesigns,
+    LayoutTemplates,
+    SavedQuotes,
+    Customers,
+    Orders,
+    OrderItems,
+    OrderQuotes,
+  ],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
@@ -61,7 +130,7 @@ class AppDatabase extends _$AppDatabase {
 
   /// Bump with a written migration step for every schema change.
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -73,7 +142,7 @@ class AppDatabase extends _$AppDatabase {
       await _createProductionTables();
     },
     onUpgrade: (m, from, to) async {
-      if (from < 1 || to > 5 || from >= to) {
+      if (from < 1 || to > 6 || from >= to) {
         throw UnsupportedError('No migration from schema $from to $to.');
       }
       if (from < 2 && to >= 2) {
@@ -84,6 +153,12 @@ class AppDatabase extends _$AppDatabase {
       if (from < 3 && to >= 3) await _createProductionTables();
       if (from < 4 && to >= 4) await m.createTable(layoutTemplates);
       if (from < 5 && to >= 5) await m.createTable(savedQuotes);
+      if (from < 6 && to >= 6) {
+        await m.createTable(customers);
+        await m.createTable(orders);
+        await m.createTable(orderItems);
+        await m.createTable(orderQuotes);
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');

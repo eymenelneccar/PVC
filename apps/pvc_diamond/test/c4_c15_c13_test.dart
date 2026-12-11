@@ -252,7 +252,7 @@ void main() {
     final f = await backups.create();
     final doc =
         jsonDecode(await File(f.path).readAsString()) as Map<String, Object?>;
-    expect(doc['version'], 5);
+    expect(doc['version'], backupFormatVersion);
     expect((doc['templates'] as List).length, 1);
 
     await templates.delete(id);
