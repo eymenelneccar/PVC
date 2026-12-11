@@ -2528,3 +2528,160 @@ Flutter 3.44.8 / Dart 3.12.2, Linux container.
    cut a few pieces, close the app, reopen.
 4. Change the date forward a day, open the app, check a new `auto-` file
    and the settings card; «مشاركة النسخة» on the phone and on Windows.
+
+## Claude Code agent (thread) — ship 1.0 (AGENT-014) — 2026-12-11
+
+Branch `agent/ship-1.0` from `agent/release-usability` (1b67629), four
+commits in order, pushed, **not merged**:
+
+| Part | Commit | What |
+|---|---|---|
+| 1 | c2aea69 | Windows installer script, Android release signing, one version |
+| 2 | 263dcf0 | «استيراد من Excel» (CSV) in the catalogue |
+| 3 | 82f6f35 | Old/new Syrian pound helper and optional PDF line |
+| 4 | ed148f2 | «?» help pages, first-run tour, empty states |
+
+No keys, keystores or passwords were added. `packages/pvc_engine` is
+untouched. No new packages (msix was allowed but not used, see below).
+
+### Part 1 — installable builds
+- **Inno Setup, not MSIX.** `installer/windows/pvc-diamond.iss`. An MSIX
+  needs a trusted signing certificate; a self-signed one must be installed
+  by hand on every workshop PC before the app installs, and none exists
+  yet. Inno Setup needs no signature (Windows SmartScreen will warn once;
+  `docs/install.md` says what to press). Per-user install (no admin),
+  Start-menu shortcut, optional desktop icon, Arabic wizard text that says
+  the data in Documents stays on uninstall; there is no `[UninstallDelete]`,
+  so the database, backups and photos are never removed.
+- **Android:** `android/app/build.gradle.kts` signs release builds from the
+  git-ignored `android/key.properties` (template:
+  `android/key.properties.example`); without it the release APK is signed
+  with the debug key and Gradle prints a warning. App label «بي في سي
+  دايموند». Window title and file description «PVC DIAMOND».
+- **One version:** `pubspec.yaml` `version: 1.0.0+1` is the only source.
+  The pubspec is bundled as an asset and read by `lib/app/app_version.dart`
+  (no package_info_plus). Settings shows «الإصدار 1.0.0 (بناء 1)»; every
+  backup carries `appVersion`. `analysis_options.yaml` excludes `build/**`
+  (copied pubspecs made a warning).
+- `scripts/build-release.ps1`: checks (engine + app format/analyze/tests),
+  `flutter build windows --release` + ISCC, `flutter build apk --release`,
+  files into git-ignored `dist/` named with version and build (and
+  `-debug-signed` when no key), SHA-256 of each printed.
+- `docs/install.md` (Arabic): install, data locations, backup before
+  update, update, restore, developer notes.
+
+### Part 2 — catalogue import from Excel
+- Files: `lib/data/csv.dart` (own parser: BOM, quotes, `""`, commas and
+  line breaks inside quotes, CRLF, `,`/`;`/tab detected from the header),
+  `lib/data/catalogue_import.dart` (templates, plan, importer),
+  `lib/features/catalogue/catalogue_import_page.dart`.
+- Catalogue → «استيراد من Excel» asks for the owner PIN. «حفظ القالبين»
+  writes `قالب-القطاعات.csv` and `قالب-المواد.csv` (Arabic headers, one
+  example row marked «مثال — احذفه») into `Documents\PVC DIAMOND\import`
+  and opens that folder (desktop) or shares the files (phone). No file
+  picker package: the page lists CSV files in that folder, or takes a
+  typed full path.
+- Preview: counts and lists of adds, updates (same code) and refused rows
+  with line number and Arabic reason (example row, formula cell starting
+  with `=`, empty required cell, unknown company or system, unknown role or
+  unit or currency, code repeated in the file, unit that clashes with an
+  existing conversion or stock movements, material code equal to a
+  profile code). Columns the template does not have are listed as ignored;
+  a deduction/formula-looking header says it must be entered in the
+  formula editor. «إلغاء» writes nothing; «استيراد» runs in one
+  transaction and refuses if the data changed since the preview.
+- Never imported: formulas, deductions, examples, rules (system JSON is
+  compared before/after in a test). Profiles: name, role, bar length and a
+  purchase conversion (bar length in metres per «عمود» unless another unit
+  is given). Materials: usage unit, purchase conversion, minimum stock.
+  Every imported conversion's source reads «استيراد Excel: <file> —
+  <date>».
+- Prices go into a workshop record `price_list` (shown in «قائمة
+  الأسعار» with file and date). They are **not yet used** by pricing or
+  costs. Backup format **9** carries it; restoring a version 8 backup keeps
+  the price list already on the device; a broken price list in a backup is
+  refused before anything changes. No schema change (the record table
+  existed). Migration test runs on a FILE database made like the previous
+  release.
+
+### Part 3 — old and new liras
+- `lib/data/lira.dart`: 100 old = 1 new; old amounts must be whole and a
+  multiple of 100, refused otherwise in Arabic. `lib/features/finance/
+  amount_field.dart`: a field that, for liras, converts «1,500,000 قديمة»
+  in place to 15000 and shows «15,000 ليرة جديدة = 1,500,000 ليرة قديمة»;
+  the «بالقديمة» chip converts what is typed (and pressing it again puts the
+  old number back). Otherwise the line shows the old equivalent of the
+  typed new amount. Dollars get a plain field.
+- Used in: pricing settings and quote (m² price, fixed price, cost,
+  discount amount, rounding step), single-design and order quote services
+  and per-item price/cost, receipts, order expenses, manual agreed total,
+  measurement-sheet deposit. Stored amounts are always new liras: the
+  field only ever hands new liras to the existing save code.
+- Pricing setting «سطر الليرة القديمة في PDF» (key `oldLiraLine`, off by
+  default) prints «(تعادل … ليرة قديمة)» under lira totals in the design
+  quote, the order quote and the receipt PDF. A quote keeps the setting it
+  was issued with.
+- Not converted: the exchange-rate field (liras per dollar) — it is a rate,
+  not an amount; the owner should decide whether it needs the helper.
+
+### Part 4 — help, tour, empty states
+- `lib/features/help/help_texts.dart` holds every help text and the three
+  tour cards; `help_widgets.dart` has `HelpButton`, `HelpPage`,
+  `FirstRunTour`, `EmptyState`.
+- «?» in the app bar of home, the order, the order quote, the measurement
+  sheet and saw mode; on the designer at phone width the app bar is full,
+  so «مساعدة: شاشة الرسم» is the first entry of «المزيد» (app-bar «?» on
+  wider screens). The single-design quote tab inside «مواد وشراء وقص» has
+  no «?» (the order quote has it).
+- The tour is a card at the top of home (not a blocking dialog): 3 cards,
+  «تخطي الجولة» at any time, remembered in `device_settings`
+  (`first_run_tour`), so never in backups and shown again on a new device.
+- Empty states rewritten to say what to do next: orders (and «no match»
+  for a search), customers (same), measurement sheets, cut plans (and the
+  unconfirmed-only view), debts, cheques, cashbox, statement, order
+  receipts and expenses, stock (and «no match» for the search/filter),
+  stock item history, catalogue, material rules. Already fine and left:
+  saved designs, templates, order lines, version examples, price list,
+  import folder.
+- Changed existing tests: `home_owner_test` marks the tour as seen (it
+  checks the home buttons, not the tour); `measurement_test` expects the
+  current backup version instead of 8.
+
+### Checks (literal last lines)
+```
+$ dart format --set-exit-if-changed lib test
+Formatted 108 files (0 changed) in 0.95 seconds.
+$ flutter analyze --no-pub
+No issues found! (ran in 1.4s)
+$ flutter test --no-pub
+01:29 +199: All tests passed!
+$ (packages/pvc_engine) dart test
+00:01 +249: All tests passed!
+```
+Flutter 3.44.8 / Dart 3.12.2, Linux cloud container. 164 tests before,
+199 after.
+
+### NOT run
+- **No Windows machine.** The installer was never compiled or installed,
+  `build-release.ps1` was never run (no PowerShell either), the uninstall
+  was never tried, and nothing confirms data survives an update or an
+  uninstall on a real PC. The `.iss` and the script are untested text.
+- **No APK.** The owner chose not to accept the Android SDK licence on
+  this machine, so no APK (debug- or release-signed) was built and the
+  Gradle signing change was never run.
+- No phone or tablet; Excel's own «CSV UTF-8» and «CSV» exports were not
+  tried (the parser was tested with written files, BOM, `;` and Arabic).
+- PDFs checked as extracted text only; no printer.
+
+### For the reviewer / owner
+1. On Windows: run `scripts\build-release.ps1`, install the setup file,
+   open the app, check «الإصدار 1.0.0 (بناء 1)» in settings, uninstall, and
+   check `Documents\pvc_diamond.sqlite` and `Documents\PVC DIAMOND` are
+   still there; reinstall and see the same data.
+2. Android: build with and without `key.properties`; check the label.
+3. Catalogue → «استيراد من Excel»: save the templates, fill the profiles
+   one in Excel, «حفظ باسم» CSV UTF-8, preview, cancel, import; then try
+   Excel's plain «CSV» (may not be UTF-8: the page should say so).
+4. Type «1,500,000 قديمة» in a receipt and in pricing; turn on «سطر الليرة
+   القديمة في PDF» and issue a quote.
+5. A fresh install: the tour on home, «?» on each screen, empty lists.
