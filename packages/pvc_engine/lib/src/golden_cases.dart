@@ -4,6 +4,7 @@ import 'calculation.dart';
 import 'door.dart';
 import 'experimental_fixtures.dart';
 import 'formula.dart' show MillimetrePolicy;
+import 'formula_calculation.dart';
 import 'grid.dart';
 import 'models.dart';
 import 'shapes.dart';
@@ -277,6 +278,7 @@ final class GoldenCase {
     this.expectedWindowHeightMm,
     this.shaped,
     List<GoldenShapedPiece> expectedShapedPieces = const [],
+    this.formulas,
   }) : columns = List.unmodifiable(columns),
        expectedPieces = List.unmodifiable(expectedPieces),
        expectedGlass = List.unmodifiable(expectedGlass),
@@ -318,6 +320,10 @@ final class GoldenCase {
   /// Pieces of a `shapedFrame` case (tenths of a degree, ordered angles).
   /// For that product [expectedPieces] is empty.
   final List<GoldenShapedPiece> expectedShapedPieces;
+
+  /// Authored formulas to calculate the case with (product `window` only,
+  /// plan W1.4); null = the system's fixed numbers.
+  final FormulaSet? formulas;
 
   /// Strict loader for format version [goldenCaseFormatVersion].
   /// Throws [FormatException] with an Arabic message naming the field.
@@ -397,6 +403,7 @@ final class GoldenCase {
           },
       ],
     'expectedWindowHeightMm': ?expectedWindowHeightMm,
+    'formulas': ?formulas?.toJson(),
     'note': ?note,
   };
 }
@@ -555,7 +562,12 @@ final class _CaseReader {
         'expectedPieces',
         'expectedGlass',
       },
-      optional: {'note', 'expectedPanels', 'expectedWindowHeightMm'},
+      optional: {
+        'note',
+        'expectedPanels',
+        'expectedWindowHeightMm',
+        'formulas',
+      },
     );
     if (root['format'] != goldenCaseFormat) {
       _fail('format', 'يجب أن يكون «$goldenCaseFormat».');
@@ -807,6 +819,18 @@ final class _CaseReader {
       note = n;
     }
 
+    FormulaSet? formulas;
+    if (root.containsKey('formulas')) {
+      if (product != GoldenProduct.window) {
+        _fail('formulas', 'المعادلات مدعومة لحالات الشبابيك (window) فقط.');
+      }
+      try {
+        formulas = FormulaSet.fromJson(root['formulas']);
+      } on FormatException catch (e) {
+        _fail('formulas', 'غير صالحة: ${e.message}');
+      }
+    }
+
     return GoldenCase._(
       id: id,
       product: product,
@@ -827,6 +851,7 @@ final class _CaseReader {
       expectedWindowHeightMm: windowHeight,
       shaped: shaped,
       expectedShapedPieces: shapedPieces,
+      formulas: formulas,
     );
   }
 
@@ -1114,7 +1139,8 @@ final class GoldenCaseReport {
   final List<GoldenShapedPieceDiff> shapedPieces;
 
   /// Notes that hold even on a match (Arabic): rounded lengths, what is not
-  /// calculated. Special shapes only, for now.
+  /// calculated (special shapes), and for a window calculated with formulas
+  /// which target used which formula and every formula rounding.
   final List<String> notesAr;
 
   bool get matched => status == GoldenStatus.match;
@@ -1325,6 +1351,11 @@ List<GoldenCaseGlass> _fromPanes(List<GlassPane> panes) => [
 /// together), with quantities per item; glass and door panels by
 /// width × height; an integrated shutter also by the window height left
 /// under it.
+///
+/// A window case is calculated with its own `formulas` when it has them,
+/// otherwise with [formulas] when given (plan W1.4), otherwise with the
+/// system's fixed numbers. A formula the engine refuses makes the case
+/// unsupported with the formula's Arabic message.
 GoldenCaseReport compareGoldenCase(
   GoldenCase goldenCase, {
   GoldenSystemResolver resolveSystem = builtInGoldenSystem,
@@ -1332,6 +1363,7 @@ GoldenCaseReport compareGoldenCase(
   GoldenSlidingSystemResolver resolveSlidingSystem = builtInGoldenSlidingSystem,
   GoldenShutterSystemResolver resolveShutterSystem = builtInGoldenShutterSystem,
   GoldenShapedSystemResolver resolveShapedSystem = builtInGoldenShapedSystem,
+  FormulaSet? formulas,
 }) {
   GoldenCaseReport unsupported(String why) => GoldenCaseReport._(
     goldenCase: goldenCase,
@@ -1353,6 +1385,7 @@ GoldenCaseReport compareGoldenCase(
       'النظام ${c.systemId}@${c.systemVersion} غير معروف للمحرك.';
 
   final _Engine engine;
+  var notes = const <String>[];
   try {
     switch (c.product) {
       case GoldenProduct.window:
@@ -1376,7 +1409,9 @@ GoldenCaseReport compareGoldenCase(
             ],
           ),
           system,
+          formulas: c.formulas ?? formulas,
         );
+        notes = calc.formulaTrace?.notesAr ?? const [];
         engine = (
           pieces: [for (final p in calc.pieces) _fromCut(p, _partOf(p.role))],
           glass: _fromPanes(calc.glass),
@@ -1498,6 +1533,8 @@ GoldenCaseReport compareGoldenCase(
       RejectionReason.systemMismatch => 'عدم تطابق النظام',
     };
     return unsupported('$why (${e.message})');
+  } on FormulaRejection catch (e) {
+    return unsupported('معادلة مرفوضة: ${e.messageAr}');
   } on ArgumentError catch (e) {
     return unsupported('مدخلات يرفضها المحرك (${e.message})');
   }
@@ -1526,6 +1563,7 @@ GoldenCaseReport compareGoldenCase(
     panels: panelDiffs,
     expectedWindowHeightMm: c.expectedWindowHeightMm,
     actualWindowHeightMm: engine.windowHeightMm,
+    notesAr: notes,
   );
 }
 

@@ -1,0 +1,87 @@
+[
+  {
+    "target": "sashSpan",
+    "formula": {
+      "syntaxVersion": 1,
+      "id": "equivalent.sashSpan",
+      "expression": "span - deductStart - deductEnd",
+      "resultUnit": "mm",
+      "rounding": "exact",
+      "formulaVersion": 1,
+      "reviewedBy": null,
+      "provenance": {
+        "source": "معادلات تعادل الأرقام الثابتة (W1.4)",
+        "evidence": "assumption",
+        "note": "نفس حساب خصومات النظام الثابتة؛ لإثبات مسار المعادلات فقط."
+      }
+    }
+  },
+  {
+    "target": "mullionLength",
+    "formula": {
+      "syntaxVersion": 1,
+      "id": "equivalent.mullionLength",
+      "expression": "span - deductStart - deductEnd",
+      "resultUnit": "mm",
+      "rounding": "exact",
+      "formulaVersion": 1,
+      "reviewedBy": null,
+      "provenance": {
+        "source": "معادلات تعادل الأرقام الثابتة (W1.4)",
+        "evidence": "assumption",
+        "note": "نفس حساب خصومات النظام الثابتة؛ لإثبات مسار المعادلات فقط."
+      }
+    }
+  },
+  {
+    "target": "sashGlass",
+    "formula": {
+      "syntaxVersion": 1,
+      "id": "equivalent.sashGlass",
+      "expression": "sash - 2*glassDeduction",
+      "resultUnit": "mm",
+      "rounding": "exact",
+      "formulaVersion": 1,
+      "reviewedBy": null,
+      "provenance": {
+        "source": "معادلات تعادل الأرقام الثابتة (W1.4)",
+        "evidence": "assumption",
+        "note": "نفس حساب خصومات النظام الثابتة؛ لإثبات مسار المعادلات فقط."
+      }
+    }
+  },
+  {
+    "target": "fixedGlass",
+    "formula": {
+      "syntaxVersion": 1,
+      "id": "equivalent.fixedGlass",
+      "expression": "span - deductStart - deductEnd",
+      "resultUnit": "mm",
+      "rounding": "exact",
+      "formulaVersion": 1,
+      "reviewedBy": null,
+      "provenance": {
+        "source": "معادلات تعادل الأرقام الثابتة (W1.4)",
+        "evidence": "assumption",
+        "note": "نفس حساب خصومات النظام الثابتة؛ لإثبات مسار المعادلات فقط."
+      }
+    }
+  },
+  {
+    "target": "cutLength",
+    "formula": {
+      "syntaxVersion": 1,
+      "id": "equivalent.cutLength",
+      "expression": "finished + weld*weldedEnds",
+      "resultUnit": "mm",
+      "rounding": "exact",
+      "formulaVersion": 1,
+      "reviewedBy": null,
+      "provenance": {
+        "source": "معادلات تعادل الأرقام الثابتة (W1.4)",
+        "evidence": "assumption",
+        "note": "نفس حساب خصومات النظام الثابتة؛ لإثبات مسار المعادلات فقط."
+      }
+    }
+  }
+]

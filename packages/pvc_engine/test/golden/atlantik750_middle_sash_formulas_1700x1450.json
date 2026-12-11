@@ -1,0 +1,223 @@
+{
+  "format": "pvc-diamond-golden-case",
+  "formatVersion": 1,
+  "id": "atlantik750.exp.middle-sash1700x1450.formulas",
+  "product": "window",
+  "system": {
+    "id": "atlantik-750-experimental",
+    "version": "0.1.0-pdf"
+  },
+  "source": {
+    "kind": "referenceDocument",
+    "name": "خطة-تطبيق-ورش-PVC.pdf، القسم 6.1",
+    "page": "12"
+  },
+  "evidence": "experimental",
+  "design": {
+    "widthMm": 1700,
+    "heightMm": 1450,
+    "columns": [
+      {
+        "widthMm": 300,
+        "rows": [
+          {
+            "heightMm": 1450,
+            "opening": "hingedLeft"
+          }
+        ]
+      },
+      {
+        "widthMm": 1100,
+        "rows": [
+          {
+            "heightMm": 450,
+            "opening": "tilt"
+          },
+          {
+            "heightMm": 1000,
+            "opening": "hingedRight"
+          }
+        ]
+      },
+      {
+        "widthMm": 300,
+        "rows": [
+          {
+            "heightMm": 1450,
+            "opening": "hingedRight"
+          }
+        ]
+      }
+    ]
+  },
+  "expectedPieces": [
+    {
+      "role": "frame",
+      "lengthMm": 1700,
+      "startAngle": 45,
+      "endAngle": 45,
+      "quantity": 2
+    },
+    {
+      "role": "frame",
+      "lengthMm": 1450,
+      "startAngle": 45,
+      "endAngle": 45,
+      "quantity": 2
+    },
+    {
+      "role": "mullion",
+      "lengthMm": 1372,
+      "startAngle": 90,
+      "endAngle": 90,
+      "quantity": 2
+    },
+    {
+      "role": "mullion",
+      "lengthMm": 1064,
+      "startAngle": 90,
+      "endAngle": 90,
+      "quantity": 1
+    },
+    {
+      "role": "sash",
+      "lengthMm": 1382,
+      "startAngle": 45,
+      "endAngle": 45,
+      "quantity": 4
+    },
+    {
+      "role": "sash",
+      "lengthMm": 1074,
+      "startAngle": 45,
+      "endAngle": 45,
+      "quantity": 4
+    },
+    {
+      "role": "sash",
+      "lengthMm": 953,
+      "startAngle": 45,
+      "endAngle": 45,
+      "quantity": 2
+    },
+    {
+      "role": "sash",
+      "lengthMm": 403,
+      "startAngle": 45,
+      "endAngle": 45,
+      "quantity": 2
+    },
+    {
+      "role": "sash",
+      "lengthMm": 253,
+      "startAngle": 45,
+      "endAngle": 45,
+      "quantity": 4
+    }
+  ],
+  "expectedGlass": [
+    {
+      "widthMm": 944,
+      "heightMm": 823,
+      "quantity": 1
+    },
+    {
+      "widthMm": 944,
+      "heightMm": 273,
+      "quantity": 1
+    },
+    {
+      "widthMm": 123,
+      "heightMm": 1252,
+      "quantity": 2
+    }
+  ],
+  "formulas": [
+    {
+      "target": "sashSpan",
+      "formula": {
+        "syntaxVersion": 1,
+        "id": "equivalent.sashSpan",
+        "expression": "span - deductStart - deductEnd",
+        "resultUnit": "mm",
+        "rounding": "exact",
+        "formulaVersion": 1,
+        "reviewedBy": null,
+        "provenance": {
+          "source": "معادلات تعادل الأرقام الثابتة (W1.4)",
+          "evidence": "assumption",
+          "note": "نفس حساب خصومات النظام الثابتة؛ لإثبات مسار المعادلات فقط."
+        }
+      }
+    },
+    {
+      "target": "mullionLength",
+      "formula": {
+        "syntaxVersion": 1,
+        "id": "equivalent.mullionLength",
+        "expression": "span - deductStart - deductEnd",
+        "resultUnit": "mm",
+        "rounding": "exact",
+        "formulaVersion": 1,
+        "reviewedBy": null,
+        "provenance": {
+          "source": "معادلات تعادل الأرقام الثابتة (W1.4)",
+          "evidence": "assumption",
+          "note": "نفس حساب خصومات النظام الثابتة؛ لإثبات مسار المعادلات فقط."
+        }
+      }
+    },
+    {
+      "target": "sashGlass",
+      "formula": {
+        "syntaxVersion": 1,
+        "id": "equivalent.sashGlass",
+        "expression": "sash - 2*glassDeduction",
+        "resultUnit": "mm",
+        "rounding": "exact",
+        "formulaVersion": 1,
+        "reviewedBy": null,
+        "provenance": {
+          "source": "معادلات تعادل الأرقام الثابتة (W1.4)",
+          "evidence": "assumption",
+          "note": "نفس حساب خصومات النظام الثابتة؛ لإثبات مسار المعادلات فقط."
+        }
+      }
+    },
+    {
+      "target": "fixedGlass",
+      "formula": {
+        "syntaxVersion": 1,
+        "id": "equivalent.fixedGlass",
+        "expression": "span - deductStart - deductEnd",
+        "resultUnit": "mm",
+        "rounding": "exact",
+        "formulaVersion": 1,
+        "reviewedBy": null,
+        "provenance": {
+          "source": "معادلات تعادل الأرقام الثابتة (W1.4)",
+          "evidence": "assumption",
+          "note": "نفس حساب خصومات النظام الثابتة؛ لإثبات مسار المعادلات فقط."
+        }
+      }
+    },
+    {
+      "target": "cutLength",
+      "formula": {
+        "syntaxVersion": 1,
+        "id": "equivalent.cutLength",
+        "expression": "finished + weld*weldedEnds",
+        "resultUnit": "mm",
+        "rounding": "exact",
+        "formulaVersion": 1,
+        "reviewedBy": null,
+        "provenance": {
+          "source": "معادلات تعادل الأرقام الثابتة (W1.4)",
+          "evidence": "assumption",
+          "note": "نفس حساب خصومات النظام الثابتة؛ لإثبات مسار المعادلات فقط."
+        }
+      }
+    }
+  ],
+  "note": "نفس حالة القاطع الأوسط 1700 × 1450، لكن تُحسب بمعادلات تعادل الأرقام الثابتة (span − deductStart − deductEnd، sash − 2×glassDeduction، finished + weld×weldedEnds) لإثبات أن مسار المعادلات يعطي نفس القص والزجاج. تجريبي، لا قصّ ورشة."
+}

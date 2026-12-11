@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'calculation.dart';
+import 'formula_calculation.dart';
 import 'grid.dart';
 import 'models.dart';
 import 'system_definition.dart';
@@ -289,6 +290,9 @@ Json gridCalculationToJson(GridWindowCalculation c) => {
     for (final m in UncalculatedMaterial.values)
       if (c.notCalculated.contains(m)) m.name,
   ],
+  // Written only for formula-path results, so fixed-number results keep
+  // exactly the JSON they always had.
+  if (c.formulaTrace case final t?) 'formulaTrace': t.toJson(),
 };
 
 GridWindowCalculation gridCalculationFromJson(Json json) {
@@ -345,6 +349,9 @@ GridWindowCalculation gridCalculationFromJson(Json json) {
         ),
     ]),
     notCalculated: Set.unmodifiable(notCalculated),
+    formulaTrace: json.containsKey('formulaTrace')
+        ? FormulaTrace.fromJson(json['formulaTrace'])
+        : null,
   );
 }
 
@@ -352,12 +359,18 @@ GridWindowCalculation gridCalculationFromJson(Json json) {
 
 /// What a saved order stores: the input, the exact formula set used, and the
 /// result produced at that time. Later catalogue edits never change it.
+///
+/// [formulas] (plan W1.4) is the authored [FormulaSet] the result was
+/// calculated with; null means the fixed numbers only, which is also what a
+/// snapshot written before formulas existed reads as. A snapshot with
+/// formulas is recalculated with those same formulas.
 final class DesignSnapshot {
   DesignSnapshot({
     required this.design,
     required this.system,
     this.result,
     this.algorithmVersion = engineAlgorithmVersion,
+    this.formulas,
   }) {
     final a = design.system;
     final b = system.reference;
@@ -365,11 +378,19 @@ final class DesignSnapshot {
       throw ArgumentError('Snapshot design and system reference differ.');
     }
     if (algorithmVersion < 0) throw ArgumentError('Invalid algorithm version');
+    if (formulas != null && algorithmVersion < 1) {
+      throw ArgumentError('Formulas need algorithm version 1 or later.');
+    }
     if (result != null) {
       _validateResult(design, result!);
+      if ((result!.formulaTrace == null) != (formulas == null)) {
+        throw ArgumentError(
+          'Snapshot result and formulas disagree on the formula path.',
+        );
+      }
     }
     if (result != null && algorithmVersion == engineAlgorithmVersion) {
-      final expected = calculateGridWindow(design, system);
+      final expected = calculateGridWindow(design, system, formulas: formulas);
       if (jsonEncode(gridCalculationToJson(result!)) !=
           jsonEncode(gridCalculationToJson(expected))) {
         throw ArgumentError(
@@ -379,16 +400,18 @@ final class DesignSnapshot {
     }
   }
 
-  /// Calculates now and captures everything. Throws [EngineRejection] when
-  /// the design cannot be calculated; use the constructor to store a design
-  /// without a result.
+  /// Calculates now and captures everything. Throws [EngineRejection] (or
+  /// [FormulaRejection] with [formulas]) when the design cannot be
+  /// calculated; use the constructor to store a design without a result.
   factory DesignSnapshot.calculate(
     GridWindowDesign design,
-    SystemDefinition system,
-  ) => DesignSnapshot(
+    SystemDefinition system, {
+    FormulaSet? formulas,
+  }) => DesignSnapshot(
     design: design,
     system: system,
-    result: calculateGridWindow(design, system),
+    formulas: formulas,
+    result: calculateGridWindow(design, system, formulas: formulas),
   );
 
   final GridWindowDesign design;
@@ -396,11 +419,17 @@ final class DesignSnapshot {
   final GridWindowCalculation? result;
   final int algorithmVersion;
 
+  /// The authored formulas used; null = fixed numbers only.
+  final FormulaSet? formulas;
+
+  /// `formulas` is written only when present, so a fixed-number snapshot
+  /// keeps exactly its earlier JSON.
   Json toJson() => {
     ..._header('designSnapshot'),
     'algorithmVersion': algorithmVersion,
     'design': gridDesignToJson(design),
     'system': systemDefinitionToJson(system),
+    if (formulas case final f?) 'formulas': f.toJson(),
     'result': switch (result) {
       final r? => gridCalculationToJson(r),
       null => null,
@@ -418,12 +447,17 @@ final class DesignSnapshot {
             : 0,
         design: gridDesignFromJson(_obj(json, 'design')),
         system: systemDefinitionFromJson(_obj(json, 'system')),
+        formulas: json.containsKey('formulas')
+            ? FormulaSet.fromJson(json['formulas'])
+            : null,
         result: result == null
             ? null
             : gridCalculationFromJson(_asJson(result, 'result')),
       );
     } on EngineRejection catch (e) {
       _bad('snapshot calculation rejected: ${e.message}');
+    } on FormulaRejection catch (e) {
+      _bad('snapshot formula rejected: ${e.message}');
     } on ArgumentError catch (e) {
       _bad('snapshot rejected: ${e.message}');
     }

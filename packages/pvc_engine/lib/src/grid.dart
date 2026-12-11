@@ -1,6 +1,9 @@
 import 'calculation.dart';
+import 'formula.dart';
+import 'formula_calculation.dart';
 import 'models.dart';
 import 'system_definition.dart';
+import 'system_formulas.dart';
 
 /// One cell in a column, top to bottom. [heightMm] is measured between frame
 /// outer edges and/or transom centre lines.
@@ -133,6 +136,7 @@ final class GridWindowCalculation {
     required this.pieces,
     required this.glass,
     required this.notCalculated,
+    this.formulaTrace,
   });
 
   final int measuredWidthMm;
@@ -144,8 +148,18 @@ final class GridWindowCalculation {
   final List<GlassPane> glass;
   final Set<UncalculatedMaterial> notCalculated;
 
+  /// Which targets used which authored formula, and every rounding; null
+  /// when calculated without a [FormulaSet] (fixed numbers only).
+  final FormulaTrace? formulaTrace;
+
   bool get isSystemApproved => system.approval == FormulaApproval.approved;
-  bool get isProductionApproved => isSystemApproved && notCalculated.isEmpty;
+
+  /// False while any formula of the set is not catalogue or workshop
+  /// verified, whatever the system's approval.
+  bool get isProductionApproved =>
+      isSystemApproved &&
+      notCalculated.isEmpty &&
+      (formulaTrace?.allFormulasVerified ?? true);
 
   Map<PieceRole, int> get profileCutLengthMmByRole {
     final totals = <PieceRole, int>{};
@@ -168,10 +182,18 @@ final class GridWindowCalculation {
 /// Frame and sash corners must be 45-degree mitres; mullions and transoms must
 /// be 90-degree butt cuts. Throws [EngineRejection] otherwise, or when a cell's
 /// opening or a needed fixed-glass formula is not supported.
+///
+/// Without [formulas] every size comes from the system's fixed numbers and
+/// the result has no [GridWindowCalculation.formulaTrace]. With [formulas]
+/// (plan W1.4) each target the set covers is computed by its formula, with
+/// the deductions of [system] as variables, rounded by the formula's own
+/// policy; the other targets keep the fixed numbers. A formula that fails or
+/// gives an impossible size throws [FormulaRejection].
 GridWindowCalculation calculateGridWindow(
   GridWindowDesign design,
-  SystemDefinition system,
-) {
+  SystemDefinition system, {
+  FormulaSet? formulas,
+}) {
   final ref = system.reference;
   if (design.system.id != ref.id ||
       design.system.version != ref.version ||
@@ -211,7 +233,7 @@ GridWindowCalculation calculateGridWindow(
   }
 
   final n = design.quantity;
-  final weld = system.weldAllowancePerWeldedEnd.mm;
+  final rules = _Rules(system, formulas);
   final pieceCounts = <_PieceKey, int>{};
   final glassCounts = <_GlassKey, int>{};
   final cells = <GridCellResult>[];
@@ -228,7 +250,7 @@ GridWindowCalculation calculateGridWindow(
       role,
       axis,
       finished,
-      finished + weld * weldedEnds,
+      rules.cut(finished, weldedEnds, role, axis),
       angle,
     );
     pieceCounts.update(key, (v) => v + k, ifAbsent: () => k);
@@ -253,11 +275,12 @@ GridWindowCalculation calculateGridWindow(
 
   final mullionAngle = system.mullionEndAngle.degrees;
   if (cols.length > 1) {
-    final length = mullionFinishedLength(
-      system,
-      spanMm: design.heightMm,
-      start: f,
-      end: f,
+    final length = rules.mullion(
+      design.heightMm,
+      f,
+      f,
+      'vertical mullion',
+      'القاطع العمودي',
     );
     addPiece(
       PieceRole.mullion,
@@ -273,11 +296,12 @@ GridWindowCalculation calculateGridWindow(
     final right = ci == cols.length - 1 ? f : m;
     final rows = column.rows;
     if (rows.length > 1) {
-      final length = mullionFinishedLength(
-        system,
-        spanMm: column.widthMm,
-        start: left,
-        end: right,
+      final length = rules.mullion(
+        column.widthMm,
+        left,
+        right,
+        'column $ci transom',
+        'القاطع الأفقي في العمود ${ci + 1}',
       );
       addPiece(
         PieceRole.mullion,
@@ -291,6 +315,7 @@ GridWindowCalculation calculateGridWindow(
       final top = ri == 0 ? f : m;
       final bottom = ri == rows.length - 1 ? f : m;
       final where = 'cell ($ci, $ri)';
+      final whereAr = 'العمود ${ci + 1}، الصف ${ri + 1}';
       if (row.opening == OpeningMode.fixed) {
         int fixedDeduction(BoundaryKind b) {
           final d = b == f
@@ -306,13 +331,19 @@ GridWindowCalculation calculateGridWindow(
           return d.mm;
         }
 
-        final gw = _positive(
-          column.widthMm - fixedDeduction(left) - fixedDeduction(right),
+        final gw = rules.fixedGlass(
+          column.widthMm,
+          fixedDeduction(left),
+          fixedDeduction(right),
           '$where fixed glass width',
+          '$whereAr: عرض الزجاج الثابت',
         );
-        final gh = _positive(
-          row.heightMm - fixedDeduction(top) - fixedDeduction(bottom),
+        final gh = rules.fixedGlass(
+          row.heightMm,
+          fixedDeduction(top),
+          fixedDeduction(bottom),
           '$where fixed glass height',
+          '$whereAr: ارتفاع الزجاج الثابت',
         );
         addGlass(GlassLocation.fixed, gw, gh);
         cells.add(
@@ -329,24 +360,33 @@ GridWindowCalculation calculateGridWindow(
           ),
         );
       } else {
-        final sw = sashFinishedSpan(
-          system,
-          spanMm: column.widthMm,
-          start: left,
-          end: right,
+        final sw = rules.sash(
+          column.widthMm,
+          left,
+          right,
+          '$where sash width',
+          '$whereAr: عرض الضلفة',
         );
-        final sh = sashFinishedSpan(
-          system,
-          spanMm: row.heightMm,
-          start: top,
-          end: bottom,
+        final sh = rules.sash(
+          row.heightMm,
+          top,
+          bottom,
+          '$where sash height',
+          '$whereAr: ارتفاع الضلفة',
         );
         final sashAngle = system.sashCornerAngle.degrees;
         addPiece(PieceRole.sash, PieceAxis.horizontal, sw, sashAngle, 2);
         addPiece(PieceRole.sash, PieceAxis.vertical, sh, sashAngle, 2);
-        final g = system.sashGlassDeductionPerSide.mm;
-        final gw = _positive(sw - 2 * g, '$where sash glass width');
-        final gh = _positive(sh - 2 * g, '$where sash glass height');
+        final gw = rules.sashGlass(
+          sw,
+          '$where sash glass width',
+          '$whereAr: عرض زجاج الضلفة',
+        );
+        final gh = rules.sashGlass(
+          sh,
+          '$where sash glass height',
+          '$whereAr: ارتفاع زجاج الضلفة',
+        );
         addGlass(GlassLocation.sash, gw, gh);
         cells.add(
           GridCellResult(
@@ -412,8 +452,232 @@ GridWindowCalculation calculateGridWindow(
         ),
     ]),
     notCalculated: Set.unmodifiable(UncalculatedMaterial.values.toSet()),
+    formulaTrace: rules.trace(),
   );
 }
+
+/// Computes each target either with the system's fixed numbers (exactly the
+/// code used before formulas existed) or with the set's formula.
+final class _Rules {
+  _Rules(this.system, this.formulas);
+
+  final SystemDefinition system;
+  final FormulaSet? formulas;
+  final _evaluations = <FormulaTarget, int>{};
+  final _roundings = <FormulaRounding>[];
+  final _roundingKeys = <String>{};
+
+  SystemFormula? _formula(FormulaTarget target) {
+    final set = formulas;
+    if (set == null) return null;
+    _evaluations.update(target, (v) => v + 1, ifAbsent: () => 1);
+    return set[target];
+  }
+
+  int sash(
+    int span,
+    BoundaryKind start,
+    BoundaryKind end,
+    String location,
+    String locationAr,
+  ) {
+    final f = _formula(FormulaTarget.sashSpan);
+    if (f == null) {
+      return sashFinishedSpan(system, spanMm: span, start: start, end: end);
+    }
+    final mm = _evaluate(
+      f,
+      {
+        'span': span,
+        'deductStart': system.sashDeduction(start),
+        'deductEnd': system.sashDeduction(end),
+      },
+      location,
+      locationAr,
+    );
+    return _atMost(f, mm, span, location, locationAr);
+  }
+
+  int mullion(
+    int span,
+    BoundaryKind start,
+    BoundaryKind end,
+    String location,
+    String locationAr,
+  ) {
+    final f = _formula(FormulaTarget.mullionLength);
+    if (f == null) {
+      return mullionFinishedLength(
+        system,
+        spanMm: span,
+        start: start,
+        end: end,
+      );
+    }
+    final mm = _evaluate(
+      f,
+      {
+        'span': span,
+        'deductStart': system.mullionDeduction(start),
+        'deductEnd': system.mullionDeduction(end),
+      },
+      location,
+      locationAr,
+    );
+    return _atMost(f, mm, span, location, locationAr);
+  }
+
+  int fixedGlass(
+    int span,
+    int deductStart,
+    int deductEnd,
+    String location,
+    String locationAr,
+  ) {
+    final f = _formula(FormulaTarget.fixedGlass);
+    if (f == null) return _positive(span - deductStart - deductEnd, location);
+    final mm = _evaluate(
+      f,
+      {'span': span, 'deductStart': deductStart, 'deductEnd': deductEnd},
+      location,
+      locationAr,
+    );
+    return _atMost(f, mm, span, location, locationAr);
+  }
+
+  int sashGlass(int sash, String location, String locationAr) {
+    final f = _formula(FormulaTarget.sashGlass);
+    final g = system.sashGlassDeductionPerSide.mm;
+    if (f == null) return _positive(sash - 2 * g, location);
+    final mm = _evaluate(
+      f,
+      {'sash': sash, 'glassDeduction': g},
+      location,
+      locationAr,
+    );
+    return _atMost(f, mm, sash, location, locationAr);
+  }
+
+  int cut(int finished, int weldedEnds, PieceRole role, PieceAxis axis) {
+    final f = _formula(FormulaTarget.cutLength);
+    final weld = system.weldAllowancePerWeldedEnd.mm;
+    if (f == null) return finished + weld * weldedEnds;
+    final location = 'cut ${role.name} ${axis.name} $finished mm';
+    final locationAr =
+        'قص ${_roleAr(role)} ${axis == PieceAxis.horizontal ? 'أفقي' : 'عمودي'}'
+        ' بطول $finished مم';
+    final mm = _evaluate(
+      f,
+      {'finished': finished, 'weld': weld, 'weldedEnds': weldedEnds},
+      location,
+      locationAr,
+    );
+    if (mm < finished) {
+      throw FormulaRejection(
+        kind: FormulaRejectionKind.shorterThanFinished,
+        target: f.target,
+        formulaId: f.id,
+        formulaVersion: f.formula.formulaVersion,
+        location: location,
+        locationAr: locationAr,
+        resultMm: mm,
+        limitMm: finished,
+      );
+    }
+    return mm;
+  }
+
+  /// Evaluates with the formula's declared rounding; records roundings;
+  /// refuses errors and non-positive results.
+  int _evaluate(
+    SystemFormula f,
+    Map<String, Object> values,
+    String location,
+    String locationAr,
+  ) {
+    FormulaRejection reject(
+      FormulaRejectionKind kind, {
+      FormulaException? error,
+      int? mm,
+    }) => FormulaRejection(
+      kind: kind,
+      target: f.target,
+      formulaId: f.id,
+      formulaVersion: f.formula.formulaVersion,
+      location: location,
+      locationAr: locationAr,
+      formulaError: error,
+      resultMm: mm,
+    );
+
+    final MillimetreResult r;
+    try {
+      r = f.compiled.evaluateMillimetres(values, policy: f.formula.rounding);
+    } on FormulaException catch (e) {
+      throw reject(FormulaRejectionKind.formulaError, error: e);
+    }
+    if (r.mm <= 0) throw reject(FormulaRejectionKind.notPositive, mm: r.mm);
+    if (r.rounded &&
+        _roundingKeys.add('${f.target.name}|$location|${r.exactValue}')) {
+      _roundings.add(
+        FormulaRounding(
+          target: f.target,
+          formulaId: f.id,
+          location: location,
+          locationAr: locationAr,
+          exactMm: r.exactValue,
+          mm: r.mm,
+          policy: f.formula.rounding,
+        ),
+      );
+    }
+    return r.mm;
+  }
+
+  int _atMost(
+    SystemFormula f,
+    int mm,
+    int limit,
+    String location,
+    String locationAr,
+  ) {
+    if (mm > limit) {
+      throw FormulaRejection(
+        kind: FormulaRejectionKind.exceedsLimit,
+        target: f.target,
+        formulaId: f.id,
+        formulaVersion: f.formula.formulaVersion,
+        location: location,
+        locationAr: locationAr,
+        resultMm: mm,
+        limitMm: limit,
+      );
+    }
+    return mm;
+  }
+
+  FormulaTrace? trace() {
+    final set = formulas;
+    if (set == null) return null;
+    return FormulaTrace(
+      targets: [
+        for (final t in calculationFormulaTargets)
+          FormulaTargetTrace(
+            target: t,
+            formula: set[t]?.formula,
+            evaluations: _evaluations[t] ?? 0,
+          ),
+      ],
+      roundings: _roundings,
+    );
+  }
+}
+
+String _roleAr(PieceRole r) => switch (r) {
+  PieceRole.frame => 'حلق',
+  PieceRole.sash => 'ضلفة',
+  PieceRole.mullion => 'قاطع',
+};
 
 int _positive(int value, String what) {
   if (value <= 0) {

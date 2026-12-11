@@ -3345,3 +3345,205 @@ shared tenth-degree type) in a later reviewed change. Until then
   sourced deduction is passed in.
 - No app drawing, 1:1 printed template or pricing (W2.4, app side).
 - Not run on Windows; no other agent's review.
+
+## Claude — CLAUDE-015 formulas drive the grid calculation (plan W1.4) — 2026-12-11
+
+Branch `claude/formulas-drive-calc` from origin/main 7b015d2 (pushed, not
+merged). Task file: `docs/tasks/CLAUDE-015.md`. Engine only;
+`apps/pvc_diamond` and `models.dart` are not touched. Nothing here is
+approved or production-ready: every formula used in the tests and the new
+golden case is an assumption that copies the fixed numbers.
+
+### What changed
+- `lib/src/formula_calculation.dart` (new, exported):
+  - `FormulaSet`: one formula per target among `calculationFormulaTargets`
+    (`sashSpan`, `mullionLength`, `sashGlass`, `fixedGlass`, `cutLength`).
+    Two formulas for one target, or an `experiment` formula, throw
+    `FormulaSetException` (an `ArgumentError` with `messageAr` and
+    `target`). `FormulaSet.fromSystemFormulas(catalogueSystem.formulas)`
+    skips `experiment` formulas. `toJson`/strict `fromJson` (list of
+    `SystemFormula`; any error is a `FormatException`).
+  - `fixedNumberEquivalentFormulas({provenance})`: the five formulas that
+    reproduce the fixed numbers (`span - deductStart - deductEnd`,
+    `sash - 2*glassDeduction`, `finished + weld*weldedEnds`), evidence
+    `assumption` by default.
+  - `FormulaRejection` (an `Exception`, not an `EngineRejection`):
+    `kind` (`formulaError`, `notPositive`, `exceedsLimit`,
+    `shorterThanFinished`), `target`, `formulaId`, `formulaVersion`,
+    `location`/`locationAr`, `formulaError` (the original
+    `FormulaException`), `resultMm`, `limitMm`, `message`, `messageAr`.
+  - `FormulaTrace` on the result: one `FormulaTargetTrace` per target in a
+    fixed order (formula or null = fixed numbers, evaluation count), every
+    `FormulaRounding` (target, formula id, location, exact `Rational`,
+    rounded mm, policy, Arabic note), `allFormulasVerified`, `notesAr`.
+    Strict JSON (exact value as the string `"n"` or `"n/d"`).
+- `lib/src/grid.dart`: `calculateGridWindow(design, system, {FormulaSet?
+  formulas})`. A private `_Rules` object holds the five rules. With
+  `formulas == null` each rule runs the previous code unchanged, in the
+  same order. With formulas, a target that has one is evaluated with
+  `CompiledFormula.evaluateMillimetres` and the formula's own rounding;
+  the rest keep the fixed numbers. `GridWindowCalculation.formulaTrace`
+  (null without formulas). `isProductionApproved` now also requires
+  `formulaTrace?.allFormulasVerified ?? true`.
+- `lib/src/serialization.dart`: `formulaTrace` is written in the result
+  JSON only when present. `DesignSnapshot.formulas` (optional), written
+  between `system` and `result` only when present;
+  `DesignSnapshot.calculate(design, system, {formulas})`; the recompute on
+  read uses the stored formulas. A snapshot whose result has a trace but no
+  formulas (or the reverse), or whose stored result differs from the
+  recompute, is a `FormatException`. Formulas with `algorithmVersion` 0
+  are refused.
+- `lib/src/golden_cases.dart`, `bin/golden.dart`: optional `formulas`
+  field in a window golden case (refused for other products);
+  `compareGoldenCase(c, {formulas})`; CLI option `--formulas <file>`. A
+  `FormulaRejection` makes the case «غير مدعومة» with its Arabic message.
+  The golden `formatVersion` stays 1 (the key is optional).
+- Tests and data: `test/formula_calculation_test.dart` (37 tests),
+  `test/formulas/fixed_equivalent.json`,
+  `test/formulas/snapshot_7b015d2_atlantik_1700x1450.json` (written by
+  7b015d2 before this change), golden case
+  `test/golden/atlantik750_middle_sash_formulas_1700x1450.json` (copy of
+  the middle-sash case calculated with the equivalent formulas).
+- `docs/golden-cases.md`: the `formulas` field and `--formulas`.
+
+### Old test edited
+`test/golden_cases_test.dart` line 522: the expected summary changed from 8
+cases to 9, and line 530 adds the new case to the list of files that must be
+experimental. Reason: the new golden case in `test/golden`. No other old
+test changed.
+
+### Commands (packages/pvc_engine, Dart 3.12.2)
+```
+$ dart --version
+Dart SDK version: 3.12.2 (stable) (Tue Jun 9 01:11:39 2026 -0700) on "linux_x64"
+$ dart format --set-exit-if-changed lib test bin
+Formatted 49 files (0 changed) in 0.29 seconds.
+exit 0
+$ dart analyze
+Analyzing pvc_engine...
+No issues found!
+exit 0
+$ dart test
+00:02 +401: All tests passed!
+exit 0
+$ dart run bin/golden.dart test/golden
+atlantik750.exp.middle-sash1700x1450: مطابقة (تجريبي، atlantik-750-experimental@0.1.0-pdf)
+atlantik750.exp.middle-sash1700x1450.formulas: مطابقة (تجريبي، atlantik-750-experimental@0.1.0-pdf)
+  ملاحظة: «مقاس الضلفة عبر المسافة»: بالمعادلة equivalent.sashSpan (الإصدار 1، افتراض: معادلات تعادل الأرقام الثابتة (W1.4)).
+  ملاحظة: «طول القاطع»: بالمعادلة equivalent.mullionLength (الإصدار 1، افتراض: معادلات تعادل الأرقام الثابتة (W1.4)).
+  ملاحظة: «زجاج الضلفة»: بالمعادلة equivalent.sashGlass (الإصدار 1، افتراض: معادلات تعادل الأرقام الثابتة (W1.4)).
+  ملاحظة: «الزجاج الثابت»: بالمعادلة equivalent.fixedGlass (الإصدار 1، افتراض: معادلات تعادل الأرقام الثابتة (W1.4))، لم يحتجها هذا التصميم.
+  ملاحظة: «طول القص»: بالمعادلة equivalent.cutLength (الإصدار 1، افتراض: معادلات تعادل الأرقام الثابتة (W1.4)).
+atlantik750.exp.tilt600x600: مطابقة (تجريبي، atlantik-750-experimental@0.1.0-pdf)
+atlantik750.exp.two-sashes1500x1500: مطابقة (تجريبي، atlantik-750-experimental@0.1.0-pdf)
+perge.exp.two-sashes1500x1200: مطابقة (تجريبي، perge-sliding-experimental@0.1.0-pdf)
+shaped.exp.gable1200x1500: مطابقة (تجريبي، shaped-frame-experimental@0.1.0-plan)
+  ملاحظة: الأطوال على الحافة الخارجية بلا سماحية لحام (غير معروفة للنظام).
+  ملاحظة: الزوايا بعُشر الدرجة ومرتّبة: البداية هي الطرف الأيسر والقطعة على حافتها الخارجية ووجهها الخارجي نحوك.
+  ملاحظة: الزجاج المشكّل: غير محسوب (لا يوجد خصم زجاج للأشكال الخاصة).
+shaped.exp.octagon1200x1500: مطابقة (تجريبي، shaped-frame-experimental@0.1.0-plan)
+  ملاحظة: طول مقرّب: حلق سفلي مائل يمين، حلق علوي مائل يسار 532 مم (الدقيق √282500 ≈ 531.51 مم، التقريب: لأقرب مليمتر (النصف للأعلى)) × 2
+  ملاحظة: طول مقرّب: حلق سفلي مائل يسار، حلق علوي مائل يمين 532 مم (الدقيق √282500 ≈ 531.51 مم، التقريب: لأقرب مليمتر (النصف للأعلى)) × 2
+  ملاحظة: الأطوال على الحافة الخارجية بلا سماحية لحام (غير معروفة للنظام).
+  ملاحظة: الزوايا بعُشر الدرجة ومرتّبة: البداية هي الطرف الأيسر والقطعة على حافتها الخارجية ووجهها الخارجي نحوك.
+  ملاحظة: الزجاج المشكّل: غير محسوب (لا يوجد خصم زجاج للأشكال الخاصة).
+shutter195.exp.external1000x1400: مطابقة (تجريبي، shutter-195-experimental@0.1.0-pdf)
+shutter195.exp.integrated1270x1305: مطابقة (تجريبي، shutter-195-experimental@0.1.0-pdf)
+الملخص: عدد الحالات 9 — طابقت 9، اختلفت 0، غير مدعومة 0، غير صالحة 0.
+exit 0
+$ dart run bin/golden.dart --formulas test/formulas/fixed_equivalent.json test/golden
+المعادلات من test/formulas/fixed_equivalent.json: equivalent.sashSpan (مقاس الضلفة عبر المسافة)، equivalent.mullionLength (طول القاطع)، equivalent.sashGlass (زجاج الضلفة)، equivalent.fixedGlass (الزجاج الثابت)، equivalent.cutLength (طول القص)
+... (each case: مطابقة, with the five formula notes)
+الملخص: عدد الحالات 9 — طابقت 9، اختلفت 0، غير مدعومة 0، غير صالحة 0.
+exit 0
+```
+401 = 364 existing + 37 new. Before the change, on 7b015d2: `dart test`
+gave `00:02 +364: All tests passed!` and the golden tool 8 of 8.
+
+### How "not a single byte" was checked
+- A seeded sweep of 600 grid designs (three systems, 1 to 4 columns, 1 to 3
+  rows, random openings and quantities) run on 7b015d2 and on this branch
+  without formulas gives the same text: `bytes=821582
+  fnv=-72ae2934584f7d1b` (298 of the 600 are engine rejections, compared
+  by reason and message). The test «600 seeded designs give byte for byte
+  what 7b015d2 gave» keeps that digest.
+- The same 600 designs with the equivalent formulas give the same result
+  JSON (trace removed), or a rejection on both paths. The only difference
+  in rejections: where the fixed path says `tooSmall`, the formula path
+  says `FormulaRejection(notPositive)` for the same cell.
+- Every golden window case and every design from `grid_test.dart` (plus a
+  1×1 window for each opening) gives the same JSON on both paths.
+- A snapshot written by 7b015d2 reads, recalculates and re-encodes to the
+  same bytes.
+
+### engineAlgorithmVersion: not bumped (stays 1)
+The rule from the owner: no bump while the default path is byte-identical,
+and it is (above). A snapshot calculated with formulas is marked by its
+optional `formulas` key, and its recompute uses those formulas, so version
+1 is enough to read both kinds. The plan text for W1.4 says «بإصدار خوارزمية
+جديد»; the owner's rule for this task replaces that.
+Known gap (forward compatibility): an engine older than this branch ignores
+an unknown `formulas` key. When the formulas change the result it refuses
+the snapshot (its recompute differs), which is safe. With formulas that
+equal the fixed numbers it would accept the snapshot and drop the formulas
+on the next save. If that matters, the fix is to bump the version only for
+snapshots that carry formulas; that is a contract decision for review.
+
+### Assumptions
+- Variables are whole mm from the system: `deductStart`/`deductEnd` are the
+  frame or mullion deductions at each end of the span, `glassDeduction` is
+  the per-side sash glass deduction, `weld` is the weld allowance per
+  welded end and `weldedEnds` is 0, 1 or 2 (mitred ends of the piece).
+- Extra checks on the formula path only, so a snapshot stays
+  self-consistent: sash, mullion and fixed glass must be positive and not
+  longer than their span; sash glass not larger than the sash; a cut not
+  shorter than its finished length. Each failure is a `FormulaRejection`
+  with an Arabic message.
+- `isProductionApproved` looks at every formula in the set, not only the
+  ones the design used (a fixed-only design with an assumption
+  `fixedGlass` formula is still not production-approved). Stricter, by
+  choice.
+- A rounding that gives the same exact value at the same place is listed
+  once; the trace keeps per-target evaluation counts.
+- Engine rejections (unsupported opening, missing fixed-glass deduction at
+  a mullion, sizes) are checked as before, also on the formula path.
+
+### Not done
+- `calculateRectangularWindow` has no `formulas` parameter: the grid path
+  covers a single opening through `GridWindowDesign.single`, and the app
+  calculates through the grid. Adding it later is additive.
+- No app change (W1.5, below). No formula editor.
+- No new targets for doors, shutters, shapes or sliding. How they extend:
+  add a `FormulaTarget` with its own variable vocabulary in
+  `system_formulas.dart`, add it to `calculationFormulaTargets`, and give
+  the product's calculator the same pattern as `_Rules` in `grid.dart`:
+  one method per number that keeps the old code when no formula is given
+  and otherwise evaluates, checks bounds and records the trace. Example:
+  door panel width (`span`, `deductStart`, `deductEnd`), shutter slat
+  length (`boxWidth`, `guideDeduction`), sliding sash width (`opening`,
+  `overlap`, `sashCount`), shaped glass inset (`deduction`), each with its
+  own golden case calculated both ways.
+- Not run on Windows; no other agent's review.
+
+### What the app needs in W1.5
+- Build the set: `FormulaSet.fromSystemFormulas(catalogueSystem.formulas)`;
+  catch `FormulaSetException` and show `messageAr` (for example
+  «معادلتان لـ «مقاس الضلفة عبر المسافة»: a وb. اختر معادلة واحدة لكل هدف.»).
+- Calculate: `calculateGridWindow(design, system, formulas: set)` and
+  `DesignSnapshot.calculate(design, system, formulas: set)`; store the
+  snapshot JSON as today (the `formulas` key comes with it).
+- Catch `FormulaRejection` beside `EngineRejection` and show `messageAr`.
+  Do not add it to the `RejectionReason` switch in
+  `calculation_panel.dart`; it is a separate type on purpose. Sample
+  messages:
+  - «المعادلة x.sashGlass («زجاج الضلفة»، الإصدار 1) في العمود 1، الصف 1: عرض زجاج الضلفة: النتيجة ليست مليمتراً كاملاً، والتقريب غير مسموح لهذه المعادلة.»
+  - «المعادلة x.sashSpan («مقاس الضلفة عبر المسافة»، الإصدار 1) في العمود 1، الصف 1: عرض الضلفة أعطت 0 مم، والمقاس يجب أن يكون موجباً.»
+  - «... أعطت 1501 مم، وهذا أكبر من 1500 مم.»
+  - «المعادلة x.cutLength («طول القص»، الإصدار 1) في قص حلق أفقي بطول 1500 مم أعطت 1499 مم، وهذا أقصر من الطول بعد التجميع 1500 مم.»
+- Show `result.formulaTrace?.notesAr` on the calculation panel and the PDF
+  cut sheet (which targets used which formula and which used the fixed
+  numbers, and every rounding with its exact value).
+- Keep using `isProductionApproved`; it now also reflects the formulas.
+- The editor (W1.5) can run `compareGoldenCase(case, formulas: set)` for
+  each golden case of the system before saving, and refuse to save when
+  any case does not match.

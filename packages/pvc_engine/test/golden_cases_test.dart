@@ -519,7 +519,7 @@ void main() {
       expect(
         out.toString(),
         contains(
-          'الملخص: عدد الحالات 8 — طابقت 8، اختلفت 0، غير مدعومة 0، '
+          'الملخص: عدد الحالات 9 — طابقت 9، اختلفت 0، غير مدعومة 0، '
           'غير صالحة 0.',
         ),
       );
@@ -527,6 +527,7 @@ void main() {
         'atlantik750_tilt_600x600.json',
         'atlantik750_two_sashes_1500x1500.json',
         'atlantik750_middle_sash_1700x1450.json',
+        'atlantik750_middle_sash_formulas_1700x1450.json',
         'perge_sliding_two_sashes_1500x1200.json',
         'shutter195_integrated_1270x1305.json',
         'shutter195_external_1000x1400.json',
