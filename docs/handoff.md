@@ -2348,3 +2348,150 @@ waiting for review). Two commits: part A `366d2cf` (order money), part B
    confirm a cut for an order, check the bars are deducted once, then
    «إلغاء تأكيد القص» and check the balance returns; جرد and الحد الأدنى.
 6. Backup then restore; and phone width (390 px) for these screens.
+
+## Claude Code agent (thread) — release usability (AGENT-013) — 2026-12-11
+
+Branch `agent/release-usability` from `claude/app-work` (pushed, **not
+merged**; waiting for review). One commit per part:
+1. `b218ad4` home screen and owner PIN
+2. `995a9b8` site measurement sheet
+3. `b35626b` saw mode
+4. `beba057` daily automatic backup
+(plus this handoff commit). `packages/pvc_engine` untouched. **No new
+package.**
+
+### Versions
+- Schema **8** (one step 7→8 that only ADDS two raw-SQL tables):
+  `device_settings` (key → JSON: owner PIN hash, measurement unit,
+  automatic backup state; **never in a backup**) and `measurement_sheets`.
+  Migration tested on a FILE database at version 7 (tables dropped,
+  `user_version=7`, reopened → 8, data kept).
+- Backup format **8** adds `measurements: {sheets, photos}`, parsed
+  strictly (exact keys, customer/order/design/receipt references, photo
+  names = SHA-256 of their bytes, ≤2 MB, ≤3 per line). Files of versions
+  1–7 restore only when no measurement sheet exists (same rule as before).
+  Part 4 does not change the format.
+
+### Files
+- Part 1: `lib/data/device_settings.dart` (DeviceSettings, a SHA-256 written
+  here and checked against the FIPS test vectors, OwnerLock),
+  `lib/data/home_alerts.dart`, `lib/features/home/home_page.dart`,
+  `lib/features/owner/owner_pin.dart`, `lib/features/settings/settings_page.dart`,
+  `lib/features/production/cut_jobs_page.dart`; PIN checks added in the
+  catalogue, workshop settings, order money section, stocktake and backup
+  restore; the designer gains an "add to this order" mode (order page
+  «رسم بند جديد»); `main.dart` opens HomePage.
+- Part 2: `lib/data/measurement_repository.dart`,
+  `lib/documents/measurement_pdf.dart`,
+  `lib/features/measurements/measurement_pages.dart`; `design_state.dart`
+  (per-term `mm`/`cm`/`مم`/`سم` suffixes in the length expression),
+  `workshop_settings.dart` + `workshop_settings_page.dart` (installation
+  gap, 0–100 mm), `order_repository.dart` (a customer with sheets cannot be
+  deleted; deleting an order unlinks its sheets), `backup_service.dart`,
+  `finance_pdf.dart` (`workshopPdfHeader` made public), `database.dart`.
+- Part 3: `lib/features/production/saw_mode_page.dart`; opened from
+  «خطط القص» (tap a plan) and from the production cut tab («وضع المنشار»).
+- Part 4: `lib/data/auto_backup.dart`,
+  `lib/features/settings/backup_card.dart`; `backup_service.dart`
+  (`create(background:)` encodes the JSON on another isolate),
+  `storage.dart`, `main.dart`, `home_page.dart` (banner),
+  `settings_page.dart`.
+- Tests: `home_owner_test.dart` (8), `measurement_test.dart` (9),
+  `saw_mode_test.dart` (3), `auto_backup_test.dart` (6), new cases in
+  `units_test.dart`; existing migration/backup tests now expect
+  `db.schemaVersion` / `backupFormatVersion` instead of a literal 7.
+
+### Decisions
+- Home: three big buttons (طلبية جديدة، طلبياتي، الكتالوج), small links,
+  and counts for cheques due within 7 days, stock below minimum and cut
+  plans not confirmed.
+- PIN: 4–8 digits, salted SHA-256 (20000 rounds) in `device_settings`;
+  asked once per app session. A restored backup never brings a PIN; the
+  only reset is a fresh install (by design). The cashbox screen is not
+  behind the PIN.
+- Measurement: a line is measured either as the frame or as the wall
+  opening; an opening needs the installation gap (workshop default,
+  editable per line) and the frame is opening − 2 × gap. The unit toggle
+  (mm/cm) is remembered on the device; any term may carry its own unit
+  (`120cm+35`). أولي is editable; نهائي is read-only and needs «نسخة جديدة»
+  to change. «تحويل لطلبية» needs a final sheet that has no newer version;
+  it creates the order (or uses the linked one), a design per line from the
+  layout presets in the preferred system, and lists the lines it skipped
+  (no template for the type, opening type unsupported by the system, size
+  not buildable). A newer version converts only lines not converted yet.
+- Deposit: entered on the sheet, recorded as an order receipt only on
+  conversion. When the order has no agreed total yet it stays pending and
+  «تسجيل العربون» retries (finance refuses a receipt without a total).
+- Measurement PDF: sizes (measured and frame), type, quantity, notes; no
+  price or money (tested on the PDF text).
+- Saw mode: pieces in plan → bar → cut order; «قُصّت» and «تراجع عن آخر
+  قطعة» write the existing cut marks, so it works offline and a restart
+  resumes at the first piece not cut. A confirmed plan is read-only. No
+  customer, price or money on screen (tested). Full screen hides the
+  system bars where the platform allows it; on a phone on its side the
+  piece panel scales down instead of overflowing.
+- Daily backup: started after the first frame and never awaited by the
+  UI. Due when there is no automatic backup yet, the last one is ≥24 h
+  old, or the clock now reads earlier than the last one. Files
+  `auto-<UTC>.json`; only these are pruned, the newest 14 kept; manual
+  (`backup-…`) and `before-restore-…` files are never deleted. A failure is
+  retried at every start, shown once as a home banner with its reason, and
+  kept in «الإعدادات» until a backup succeeds.
+- «مشاركة النسخة» shares the newest backup with `printing`'s
+  `Printing.sharePdf` (the share AGENT-012 uses, so no `share_plus`). On a
+  desktop (Windows) it opens the backups folder in Explorer with
+  `Process.start` (dart:io) instead, because `printing` there only opens
+  the file. Settings show the last backup, the last automatic backup and
+  the folder path (selectable).
+
+### Limits
+- **Photos: no camera.** Adding the camera needs a new package
+  (`image_picker`); not added. A photo is attached by typing a file path,
+  so on Android/iOS photos cannot really be attached yet. Decision needed
+  from the owner.
+- **The saw screen is not kept awake**: that needs a package (wakelock) or
+  native code. The device's own sleep setting applies.
+- On Android, `printing` shares any file with the type `application/pdf`,
+  so the receiving app may label the backup as a PDF; the bytes and the
+  `.json` name are unchanged. Not tried on a device.
+- Restoring a shared backup on another device needs the file to be put in
+  its backups folder by hand (no import button).
+- The automatic backup includes photos as base64, so it grows with them;
+  14 copies are kept.
+- `xdg-open`/`open` are used on Linux/macOS desktops (not targets).
+
+### Engine needs
+- None new. `experimentalAtlantik750` has no fixed opening, so «ثابت» lines
+  are skipped on conversion with a clear reason.
+
+### Checks (literal last lines)
+```
+$ dart format --set-exit-if-changed lib test
+Formatted 95 files (0 changed) in 1.00 seconds.
+$ flutter analyze --no-pub
+No issues found! (ran in 1.3s)
+$ flutter test --no-pub
+01:03 +160: All tests passed!
+$ (packages/pvc_engine) dart test
+00:01 +249: All tests passed!
+```
+Flutter 3.44.8 / Dart 3.12.2, Linux container.
+
+### NOT run
+- **Windows**: no build or run, no trial on a copy of the owner's database,
+  Explorer opening not seen.
+- **Android/iOS**: not run; full screen, landscape, the share sheet and
+  device sleep during saw mode not seen.
+- **Camera**: none (no package). **Printer**: not used; the measurement PDF
+  was checked as text only.
+
+### For the reviewer / owner
+1. Open a copy of the owner database: it should become schema 8 with
+   everything unchanged; «الإعدادات» → set a PIN, then check the guarded
+   screens ask once.
+2. القياسات: a sheet with a frame line and a wall-opening line in cm,
+   نهائي, PDF, «تحويل لطلبية» with a deposit; check the skipped lines.
+3. خطط القص → a plan → وضع المنشار on the phone, portrait and landscape;
+   cut a few pieces, close the app, reopen.
+4. Change the date forward a day, open the app, check a new `auto-` file
+   and the settings card; «مشاركة النسخة» on the phone and on Windows.
