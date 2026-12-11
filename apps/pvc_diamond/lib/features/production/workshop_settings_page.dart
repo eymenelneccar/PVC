@@ -1,4 +1,5 @@
 import '../pricing/pricing_settings_page.dart';
+import '../owner/owner_pin.dart';
 import '../../data/quote_repository.dart';
 import '../../widgets/decimal_amount.dart';
 import '../designer/design_state.dart' show normalizeDigits;
@@ -159,14 +160,19 @@ class _WorkshopSettingsPageState extends State<WorkshopSettingsPage> {
           leading: const Icon(Icons.payments_outlined),
           onTap: widget.repository == null
               ? null
-              : () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => PricingSettingsPage(
-                      repository: QuoteRepository(widget.repository!.db),
+              : () async {
+                  final db = widget.repository!.db;
+                  if (!await requireOwner(context, db) || !context.mounted) {
+                    return;
+                  }
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          PricingSettingsPage(repository: QuoteRepository(db)),
                     ),
-                  ),
-                ),
+                  );
+                },
         ),
         Wrap(
           spacing: 12,

@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'profile_dialog.dart';
 import 'package:flutter/material.dart';
+import '../owner/owner_pin.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 import '../../data/catalogue_repository.dart';
 import '../library/saved_designs_page.dart' show askTitle;
@@ -39,8 +40,13 @@ class _CataloguePageState extends State<CataloguePage> {
     }
   }
 
+  /// Catalogue editing and formulas are owner-only (release-plan §4);
+  /// browsing and «استخدام في التصميم» stay open.
+  Future<bool> _owner() => requireOwner(context, widget.repository.db);
+
   String _id() => DateTime.now().microsecondsSinceEpoch.toString();
   Future<void> _save(WorkshopCatalogue c) async {
+    if (!await _owner() || !mounted) return;
     setState(() => _busy = true);
     try {
       await widget.repository.save(c);
@@ -60,6 +66,7 @@ class _CataloguePageState extends State<CataloguePage> {
   }
 
   Future<void> _addCompany() async {
+    if (!await _owner() || !mounted) return;
     final name = await askTitle(context, 'إضافة شركة', '');
     if (name == null || !mounted) return;
     final c = _catalogue!;
@@ -76,6 +83,7 @@ class _CataloguePageState extends State<CataloguePage> {
   }
 
   Future<void> _addSystem() async {
+    if (!await _owner() || !mounted) return;
     final name = await askTitle(context, 'نسخة تجريبية من Atlantik 750', '');
     if (name == null || !mounted) return;
     final c = _catalogue!;
@@ -101,6 +109,7 @@ class _CataloguePageState extends State<CataloguePage> {
   }
 
   Future<void> _addProfile(CatalogueSystem system) async {
+    if (!await _owner() || !mounted) return;
     final code = await askTitle(context, 'كود القطاع', '');
     if (code == null || !mounted) return;
     final name = await askTitle(context, 'اسم القطاع', '');
@@ -148,6 +157,7 @@ class _CataloguePageState extends State<CataloguePage> {
   }
 
   Future<void> _editProfile(CatalogueProfile p) async {
+    if (!await _owner() || !mounted) return;
     final edited = await showDialog<CatalogueProfile>(
       context: context,
       builder: (_) => ProfileDialog(profile: p),
@@ -170,6 +180,7 @@ class _CataloguePageState extends State<CataloguePage> {
   }
 
   Future<void> _import() async {
+    if (!await _owner() || !mounted) return;
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     if (!mounted) return;
     try {
@@ -204,6 +215,7 @@ class _CataloguePageState extends State<CataloguePage> {
   }
 
   Future<void> _renameCompany(CatalogueCompany company) async {
+    if (!await _owner() || !mounted) return;
     final name = await askTitle(context, 'تعديل اسم الشركة', company.name);
     if (name == null || !mounted) return;
     final c = _catalogue!;
@@ -243,6 +255,7 @@ class _CataloguePageState extends State<CataloguePage> {
   }
 
   Future<void> _renameSystem(CatalogueSystem system) async {
+    if (!await _owner() || !mounted) return;
     final name = await askTitle(
       context,
       'تعديل اسم النظام',
@@ -267,6 +280,7 @@ class _CataloguePageState extends State<CataloguePage> {
   }
 
   Future<void> _newVersion(CatalogueSystem system) async {
+    if (!await _owner() || !mounted) return;
     final version = await askTitle(context, 'رقم الإصدار الجديد', '');
     if (version == null || !mounted) return;
     try {
@@ -286,6 +300,7 @@ class _CataloguePageState extends State<CataloguePage> {
   }
 
   Future<void> _editFormulas(CatalogueSystem system) async {
+    if (!await _owner() || !mounted) return;
     final definition = await Navigator.push<SystemDefinition>(
       context,
       MaterialPageRoute(
@@ -460,6 +475,10 @@ class _CataloguePageState extends State<CataloguePage> {
                                       onPressed: _busy
                                           ? null
                                           : () async {
+                                              if (!await _owner() ||
+                                                  !context.mounted) {
+                                                return;
+                                              }
                                               await Navigator.push(
                                                 context,
                                                 MaterialPageRoute<void>(
@@ -489,6 +508,10 @@ class _CataloguePageState extends State<CataloguePage> {
                                       onPressed: _busy
                                           ? null
                                           : () async {
+                                              if (!await _owner() ||
+                                                  !context.mounted) {
+                                                return;
+                                              }
                                               await Navigator.push(
                                                 context,
                                                 MaterialPageRoute<void>(
@@ -515,6 +538,10 @@ class _CataloguePageState extends State<CataloguePage> {
                                                 FormulaApproval.approved
                                           ? () => _newVersion(system)
                                           : () async {
+                                              if (!await _owner() ||
+                                                  !context.mounted) {
+                                                return;
+                                              }
                                               await Navigator.push(
                                                 context,
                                                 MaterialPageRoute<void>(

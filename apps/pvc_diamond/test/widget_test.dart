@@ -11,6 +11,7 @@ import 'package:pvc_diamond/data/storage.dart';
 import 'package:pvc_diamond/features/designer/design_state.dart';
 import 'package:pvc_diamond/features/designer/window_painter.dart';
 import 'package:pvc_diamond/main.dart';
+import 'package:pvc_diamond/features/designer/designer_page.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
 Future<void> _pumpApp(
@@ -22,7 +23,12 @@ Future<void> _pumpApp(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(DiamondApp(storage: storage));
+  await tester.pumpWidget(
+    DiamondApp(
+      storage: storage,
+      home: DesignerPage(storage: storage),
+    ),
+  );
   if (storage != null) {
     for (var i = 0; i < 100; i++) {
       await tester.runAsync(

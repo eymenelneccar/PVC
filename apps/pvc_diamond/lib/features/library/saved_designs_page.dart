@@ -1,4 +1,5 @@
 import '../../data/order_repository.dart';
+import '../owner/owner_pin.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
@@ -93,6 +94,10 @@ class _SavedDesignsPageState extends State<SavedDesignsPage> {
   });
 
   Future<void> _restore(BackupFile b) async {
+    if (!await requireOwner(context, widget.storage.repository.db) ||
+        !mounted) {
+      return;
+    }
     final ok = await confirm(
       context,
       title: 'استرجاع نسخة ${formatDate(b.createdAt)}؟',

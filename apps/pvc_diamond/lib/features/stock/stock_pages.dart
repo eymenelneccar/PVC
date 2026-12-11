@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../owner/owner_pin.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
 import '../../data/database.dart';
@@ -279,13 +280,18 @@ class _StockItemPageState extends State<StockItemPage> {
                           children: [
                             FilledButton(
                               key: const ValueKey('stocktake'),
-                              onPressed: () => dialog(
-                                StocktakeDialog(
-                                  repo: repo,
-                                  stockKey: widget.stockKey,
-                                  unit: unit,
-                                ),
-                              ),
+                              onPressed: () async {
+                                if (!await requireOwner(context, widget.db)) {
+                                  return;
+                                }
+                                await dialog(
+                                  StocktakeDialog(
+                                    repo: repo,
+                                    stockKey: widget.stockKey,
+                                    unit: unit,
+                                  ),
+                                );
+                              },
                               child: const Text('جرد'),
                             ),
                             OutlinedButton(

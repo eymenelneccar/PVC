@@ -356,6 +356,24 @@ class ProductionRepository {
     return r == null ? null : _job(r);
   }
 
+  /// Every saved cut plan, newest first.
+  Future<List<StoredCutJob>> jobs() async => [
+    for (final r
+        in await db
+            .customSelect('SELECT * FROM cut_jobs ORDER BY id DESC')
+            .get())
+      _job(r),
+  ];
+
+  /// Saved plans whose cut is not confirmed yet (home alerts).
+  Future<int> unconfirmedJobCount() async =>
+      (await db
+              .customSelect(
+                'SELECT COUNT(*) AS n FROM cut_jobs WHERE confirmed=0',
+              )
+              .getSingle())
+          .read<int>('n');
+
   Future<StoredCutJob> ensureJob(
     String signature,
     List<CuttingPlan> plans,

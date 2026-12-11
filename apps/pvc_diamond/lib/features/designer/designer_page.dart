@@ -17,6 +17,7 @@ import '../../documents/cut_sheet_pdf.dart';
 import '../../documents/cut_sheet_preview_page.dart';
 import '../library/saved_designs_page.dart';
 import '../orders/orders_page.dart';
+import '../../data/order_repository.dart';
 import 'calculation_panel.dart';
 import 'design_state.dart';
 import 'templates_page.dart';
@@ -24,11 +25,29 @@ import 'window_painter.dart';
 
 final sampleSystem = experimentalAtlantik750.reference;
 
+/// Where a NEW design goes when it is first saved: an order line with its
+/// place, asked once before the designer opens (AGENT-013 part 1).
+class OrderTarget {
+  const OrderTarget({
+    required this.orderId,
+    required this.orderTitle,
+    this.location = '',
+  });
+  final int orderId;
+  final String orderTitle;
+  final String location;
+}
+
 class DesignerPage extends StatefulWidget {
-  const DesignerPage({this.storage, super.key});
+  const DesignerPage({this.storage, this.orderTarget, super.key});
 
   /// `null` when this device has no durable storage (e.g. web preview).
   final AppStorage? storage;
+
+  /// Set when drawing a new line of an order: the first save adds the
+  /// design to that order and closes the designer. No draft is kept in this
+  /// mode (the single draft slot stays with the free designer).
+  final OrderTarget? orderTarget;
   @override
   State<DesignerPage> createState() => _DesignerPageState();
 }
@@ -93,7 +112,11 @@ class _DesignerPageState extends State<DesignerPage> {
         _savedJson = _designJson(_resolve());
         _preferenceReady = true;
       });
-      await _checkDraft();
+      if (widget.orderTarget == null) {
+        await _checkDraft();
+      } else {
+        _recoveringDraft = false;
+      }
     } catch (_) {
       _recoveringDraft = false;
       if (mounted) {
@@ -106,13 +129,20 @@ class _DesignerPageState extends State<DesignerPage> {
   }
 
   void _scheduleDraft() {
-    if (_recoveringDraft || widget.storage == null) return;
+    if (_recoveringDraft ||
+        widget.storage == null ||
+        widget.orderTarget != null) {
+      return;
+    }
     _draftTimer?.cancel();
     _draftTimer = Timer(const Duration(milliseconds: 650), _flushDraft);
   }
 
   Future<void> _flushDraft() {
-    if (_recoveringDraft || widget.storage == null || !mounted) {
+    if (_recoveringDraft ||
+        widget.storage == null ||
+        widget.orderTarget != null ||
+        !mounted) {
       return Future.value();
     }
     _draftTimer?.cancel();
@@ -531,6 +561,12 @@ class _DesignerPageState extends State<DesignerPage> {
         final int next;
         if (savedId == null) {
           next = await storage.repository.create(title!, snapshot);
+          final target = widget.orderTarget;
+          if (target != null) {
+            await OrderRepository(
+              storage.repository.db,
+            ).addDesign(target.orderId, next, location: target.location);
+          }
         } else {
           await storage.repository.update(savedId, title!, snapshot);
           next = savedId;
@@ -546,6 +582,10 @@ class _DesignerPageState extends State<DesignerPage> {
       });
       await _flushDraft();
       if (!mounted) return;
+      if (widget.orderTarget != null && _savedId == id) {
+        Navigator.pop(context, id);
+        return;
+      }
       _toast(
         snapshot.result == null
             ? 'تم الحفظ (بدون حساب: هذا النظام لا يدعم التصميم بعد)'
@@ -1165,7 +1205,7 @@ class _DesignerPageState extends State<DesignerPage> {
               }
             },
           ),
-          if (!phone)
+          if (!phone && widget.orderTarget == null)
             IconButton(
               key: const ValueKey('new-design'),
               tooltip: 'تصميم جديد',
@@ -1178,19 +1218,20 @@ class _DesignerPageState extends State<DesignerPage> {
             onPressed: _openTemplates,
             icon: const Icon(Icons.bookmarks_outlined),
           ),
-          if (!phone)
+          if (!phone && widget.orderTarget == null)
             IconButton(
               key: const ValueKey('orders'),
               tooltip: 'الطلبيات والزبائن',
               onPressed: _openOrders,
               icon: const Icon(Icons.assignment_outlined),
             ),
-          IconButton(
-            key: const ValueKey('library'),
-            tooltip: 'المحفوظات',
-            onPressed: _openLibrary,
-            icon: const Icon(Icons.folder_open_outlined),
-          ),
+          if (widget.orderTarget == null)
+            IconButton(
+              key: const ValueKey('library'),
+              tooltip: 'المحفوظات',
+              onPressed: _openLibrary,
+              icon: const Icon(Icons.folder_open_outlined),
+            ),
           if (!phone)
             IconButton(
               key: const ValueKey('cut-sheet'),
@@ -1214,35 +1255,37 @@ class _DesignerPageState extends State<DesignerPage> {
                 'orders' => _openOrders(),
                 _ => _newDesign(),
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(
-                  value: 'orders',
-                  child: ListTile(
-                    leading: Icon(Icons.assignment_outlined),
-                    title: Text('الطلبيات والزبائن'),
+              itemBuilder: (_) => [
+                if (widget.orderTarget == null)
+                  const PopupMenuItem(
+                    value: 'orders',
+                    child: ListTile(
+                      leading: Icon(Icons.assignment_outlined),
+                      title: Text('الطلبيات والزبائن'),
+                    ),
                   ),
-                ),
-                PopupMenuItem(
+                const PopupMenuItem(
                   value: 'pdf',
                   child: ListTile(
                     leading: Icon(Icons.picture_as_pdf_outlined),
                     title: Text('ورقة تفصيل PDF'),
                   ),
                 ),
-                PopupMenuItem(
+                const PopupMenuItem(
                   value: 'templates',
                   child: ListTile(
                     leading: Icon(Icons.bookmarks_outlined),
                     title: Text('القوالب'),
                   ),
                 ),
-                PopupMenuItem(
-                  value: 'new',
-                  child: ListTile(
-                    leading: Icon(Icons.note_add_outlined),
-                    title: Text('تصميم جديد'),
+                if (widget.orderTarget == null)
+                  const PopupMenuItem(
+                    value: 'new',
+                    child: ListTile(
+                      leading: Icon(Icons.note_add_outlined),
+                      title: Text('تصميم جديد'),
+                    ),
                   ),
-                ),
               ],
             )
           else
@@ -1340,7 +1383,10 @@ class _DesignerPageState extends State<DesignerPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          _savedTitle ?? 'مساحة التصميم',
+          _savedTitle ??
+              (widget.orderTarget == null
+                  ? 'مساحة التصميم'
+                  : 'بند جديد · ${widget.orderTarget!.orderTitle}'),
           key: const ValueKey('design-title'),
           style: Theme.of(context).textTheme.headlineSmall,
         ),

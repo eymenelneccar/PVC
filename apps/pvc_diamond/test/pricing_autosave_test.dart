@@ -19,6 +19,7 @@ import 'package:pvc_diamond/documents/cut_sheet_pdf.dart';
 import 'package:pvc_diamond/features/pricing/pricing_settings_page.dart';
 import 'package:pvc_diamond/features/pricing/quote_page.dart';
 import 'package:pvc_diamond/main.dart';
+import 'package:pvc_diamond/features/designer/designer_page.dart';
 import 'package:pvc_diamond/features/designer/templates_page.dart';
 import 'windows_findings_ui_test.dart' show phone, settle, catalogue;
 import 'c4_c15_c13_test.dart' show templateOf;
@@ -410,7 +411,12 @@ void main() {
     final savedId = (await t.runAsync(
       () => designs.create('محفوظ قبل المسودة', design()),
     ))!;
-    await t.pumpWidget(DiamondApp(storage: storage));
+    await t.pumpWidget(
+      DiamondApp(
+        storage: storage,
+        home: DesignerPage(storage: storage),
+      ),
+    );
     await settle(t);
     await tap(t, k('library'));
     await tap(t, find.text('محفوظ قبل المسودة'));
@@ -428,7 +434,12 @@ void main() {
     db = AppDatabase(NativeDatabase(dbFile));
     designs = DesignRepository(db);
     storage = AppStorage(designs, BackupService(designs, dir));
-    await t.pumpWidget(DiamondApp(storage: storage));
+    await t.pumpWidget(
+      DiamondApp(
+        storage: storage,
+        home: DesignerPage(storage: storage),
+      ),
+    );
     await settle(t);
     expect(find.text('وُجدت مسودة غير محفوظة'), findsOneWidget);
     await tap(t, k('recover-draft'));
@@ -438,7 +449,12 @@ void main() {
       1000,
     );
     await t.pumpWidget(const SizedBox());
-    await t.pumpWidget(DiamondApp(storage: storage));
+    await t.pumpWidget(
+      DiamondApp(
+        storage: storage,
+        home: DesignerPage(storage: storage),
+      ),
+    );
     await settle(t);
     await tap(t, k('discard-draft'));
     expect(t.widget<TextFormField>(k('width')).controller!.text, '1200');

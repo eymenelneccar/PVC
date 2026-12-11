@@ -17,6 +17,7 @@ import 'package:pvc_diamond/features/designer/design_state.dart';
 import 'package:pvc_diamond/features/designer/templates_page.dart';
 import 'package:pvc_diamond/features/designer/window_painter.dart';
 import 'package:pvc_diamond/main.dart';
+import 'package:pvc_diamond/features/designer/designer_page.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
 import 'windows_findings_ui_test.dart' show catalogue, phone, settle;
@@ -302,7 +303,12 @@ void main() {
         .single
         .layout;
 
-    await t.pumpWidget(DiamondApp(storage: storage));
+    await t.pumpWidget(
+      DiamondApp(
+        storage: storage,
+        home: DesignerPage(storage: storage),
+      ),
+    );
     await settle(t);
     await t.tap(key('save'));
     await settle(t);
@@ -378,7 +384,12 @@ void main() {
         await dir.delete(recursive: true);
       });
     });
-    await t.pumpWidget(DiamondApp(storage: storage));
+    await t.pumpWidget(
+      DiamondApp(
+        storage: storage,
+        home: DesignerPage(storage: storage),
+      ),
+    );
     await settle(t);
     await t.ensureVisible(key('save-template'));
     await t.pumpAndSettle();
@@ -473,7 +484,12 @@ void main() {
         await ProductionRepository(db).chooseSystem(noTiltSystem());
         await TemplateRepository(db).create(templateOf('مفصلي'));
       });
-      await t.pumpWidget(DiamondApp(storage: storage));
+      await t.pumpWidget(
+        DiamondApp(
+          storage: storage,
+          home: DesignerPage(storage: storage),
+        ),
+      );
       await settle(t);
       ResolvedLayout layout() => t
           .widgetList<CustomPaint>(

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 import 'package:pvc_diamond/main.dart';
+import 'package:pvc_diamond/features/designer/designer_page.dart';
 import 'package:pvc_diamond/data/database.dart';
 import 'package:pvc_diamond/data/design_repository.dart';
 import 'package:pvc_diamond/data/backup_service.dart';
@@ -352,7 +353,12 @@ void main() {
         experimentalAtlantik750,
       );
       await t.runAsync(() => repo.create('Historical design', old));
-      await t.pumpWidget(DiamondApp(storage: storage));
+      await t.pumpWidget(
+        DiamondApp(
+          storage: storage,
+          home: DesignerPage(storage: storage),
+        ),
+      );
       await settle(t);
       await t.tap(find.byTooltip('الشركات والأنظمة'));
       await settle(t);
@@ -406,7 +412,12 @@ void main() {
         'chosen',
       );
       await t.pumpWidget(const SizedBox());
-      await t.pumpWidget(DiamondApp(storage: storage));
+      await t.pumpWidget(
+        DiamondApp(
+          storage: storage,
+          home: DesignerPage(storage: storage),
+        ),
+      );
       await settle(t);
       await t.tap(find.byKey(const ValueKey('new-design')));
       await settle(t);

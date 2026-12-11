@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:drift/native.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 import 'package:pvc_diamond/main.dart';
+import 'package:pvc_diamond/features/designer/designer_page.dart';
 import 'package:pvc_diamond/data/database.dart';
 import 'package:pvc_diamond/data/design_repository.dart';
 import 'package:pvc_diamond/data/catalogue_repository.dart';
@@ -247,7 +248,7 @@ void main() {
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
-      await t.pumpWidget(const DiamondApp());
+      await t.pumpWidget(const DiamondApp(home: DesignerPage()));
       await t.pumpAndSettle();
       await tapText(t, 'ضلفتان');
       await t.ensureVisible(key('window-drawing'));
@@ -311,7 +312,12 @@ void main() {
         });
       });
       String status() => t.widget<Text>(key('save-status')).data!;
-      await t.pumpWidget(DiamondApp(storage: storage));
+      await t.pumpWidget(
+        DiamondApp(
+          storage: storage,
+          home: DesignerPage(storage: storage),
+        ),
+      );
       await settle(t);
       await tapText(t, 'ضلفتان');
       await t.tap(key('save'));

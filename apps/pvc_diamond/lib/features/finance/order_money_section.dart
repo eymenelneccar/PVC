@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../data/database.dart';
+import '../../data/device_settings.dart';
+import '../owner/owner_pin.dart';
 import '../../data/finance_repository.dart';
 import '../../data/pricing_models.dart';
 import 'finance_pages.dart';
@@ -29,6 +31,9 @@ class _OrderMoneySectionState extends State<OrderMoneySection> {
   OrderFinance? finance;
   String? error;
 
+  /// False while an owner PIN is set and not typed this session.
+  bool ownerOpen = false;
+
   @override
   void initState() {
     super.initState();
@@ -44,9 +49,11 @@ class _OrderMoneySectionState extends State<OrderMoneySection> {
   Future<void> load() async {
     try {
       final f = await repo.orderFinance(widget.orderId);
+      final open = await OwnerLock.of(widget.db).isOpen();
       if (mounted) {
         setState(() {
           finance = f;
+          ownerOpen = open;
           error = null;
         });
       }
@@ -268,7 +275,19 @@ class _OrderMoneySectionState extends State<OrderMoneySection> {
           ),
         ),
         for (final v in f.receipts.reversed) receiptTile(v),
-        if (agreed != null)
+        if (agreed != null && !ownerOpen)
+          Card(
+            child: ListTile(
+              key: const ValueKey('owner-money-locked'),
+              leading: const Icon(Icons.lock_outline),
+              title: const Text('للمالك فقط: المصاريف والربح'),
+              subtitle: const Text('يحتاج رمز صاحب الورشة'),
+              onTap: () async {
+                if (await requireOwner(context, widget.db)) await load();
+              },
+            ),
+          ),
+        if (agreed != null && ownerOpen)
           Card(
             child: ExpansionTile(
               key: const ValueKey('owner-money'),

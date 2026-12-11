@@ -9,6 +9,7 @@ import '../../data/storage.dart';
 import '../finance/finance_pages.dart';
 import '../finance/order_money_section.dart';
 import '../production/production_page.dart';
+import '../designer/designer_page.dart';
 import 'order_quote_page.dart';
 import 'orders_page.dart' show CustomerDialog;
 
@@ -86,6 +87,37 @@ class _OrderPageState extends State<OrderPage> {
         await repo.addDesign(widget.orderId, id);
       }
     });
+  }
+
+  /// «رسم بند جديد»: asks where it goes once, then opens the designer for
+  /// a NEW design; its first save adds it to this order.
+  Future<void> drawNewItem() async {
+    final value = await showDialog<List<String>>(
+      context: context,
+      builder: (_) => const _TextFieldsDialog(
+        title: 'بند جديد',
+        fields: [
+          ('new-item-location', 'المكان (صالون، مطبخ، غرفة النوم...)', 1),
+        ],
+        initial: [''],
+        saveKey: 'start-new-item',
+      ),
+    );
+    if (value == null || !mounted) return;
+    await Navigator.push<int>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DesignerPage(
+          storage: widget.storage,
+          orderTarget: OrderTarget(
+            orderId: widget.orderId,
+            orderTitle: order!.title,
+            location: value.single.trim(),
+          ),
+        ),
+      ),
+    );
+    await load();
   }
 
   Future<void> editLocation(OrderLine line) async {
@@ -294,13 +326,18 @@ class _OrderPageState extends State<OrderPage> {
               child: Text('ملاحظات: ${o.notes}'),
             ),
           const SizedBox(height: 16),
-          Row(
+          Text(
+            'البنود (${lines.length})',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          Wrap(
+            spacing: 4,
             children: [
-              Expanded(
-                child: Text(
-                  'البنود (${lines.length})',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
+              TextButton.icon(
+                key: const ValueKey('draw-new-item'),
+                onPressed: drawNewItem,
+                icon: const Icon(Icons.draw_outlined),
+                label: const Text('رسم بند جديد'),
               ),
               TextButton.icon(
                 key: const ValueKey('add-designs'),

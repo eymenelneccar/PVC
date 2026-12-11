@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'device_settings.dart';
 import 'stock_repository.dart';
 
 part 'database.g.dart';
@@ -193,7 +194,7 @@ class AppDatabase extends _$AppDatabase {
 
   /// Bump with a written migration step for every schema change.
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -204,9 +205,10 @@ class AppDatabase extends _$AppDatabase {
       );
       await _createProductionTables();
       await StockRepository.createTables(this);
+      await _createVersion8Tables();
     },
     onUpgrade: (m, from, to) async {
-      if (from < 1 || to > 7 || from >= to) {
+      if (from < 1 || to > 8 || from >= to) {
         throw UnsupportedError('No migration from schema $from to $to.');
       }
       if (from < 2 && to >= 2) {
@@ -229,11 +231,19 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(orderExpenses);
         await StockRepository.createTables(this);
       }
+      if (from < 8 && to >= 8) await _createVersion8Tables();
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
+
+  /// Schema 8 (AGENT-013) only ADDS tables: device-only settings (never in
+  /// backups: owner PIN hash, unit toggle, automatic backup state).
+  Future<void> _createVersion8Tables() async {
+    await DeviceSettings.createTable(this);
+  }
+
   Future<void> _createProductionTables() async {
     await customStatement(
       'CREATE TABLE workshop_records (key TEXT PRIMARY KEY, json TEXT NOT NULL)',

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'app/theme.dart';
 import 'data/storage.dart';
-import 'features/designer/designer_page.dart';
+import 'features/home/home_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,10 +17,13 @@ Future<void> main() async {
 }
 
 class DiamondApp extends StatelessWidget {
-  const DiamondApp({this.storage, super.key});
+  const DiamondApp({this.storage, this.home, super.key});
 
   /// `null` = no durable storage (web preview, or it failed to open).
   final AppStorage? storage;
+
+  /// Start screen; the home screen unless a test opens another one.
+  final Widget? home;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -30,6 +33,6 @@ class DiamondApp extends StatelessWidget {
     supportedLocales: const [Locale('ar')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: buildAppTheme(),
-    home: DesignerPage(storage: storage),
+    home: home ?? HomePage(storage: storage),
   );
 }
