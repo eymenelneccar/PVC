@@ -2088,6 +2088,51 @@ on PATH. Run from apps/pvc_diamond except the final engine command.
 - Not exercised on Windows: USD/exchange rate, cost-plus, discount, v2 of a
   quote, autosave recovery, backup v5 restore, Android icons.
 
+## Claude — stock ledger engine (CLAUDE-009, roadmap F5/F6) — 2026-12-11
+
+Task: docs/tasks/CLAUDE-009.md. Scope: packages/pvc_engine only. New
+`lib/src/stock.dart` (exported), `test/stock_test.dart`. Branch
+`claude/inventory-engine`; app and database untouched.
+
+### What it provides
+- `StockUnit` on `UsageUnit`: exact integer base units (m→mm, m²→mm²,
+  piece→1, kg→g, l→ml), `toUsage(base)` as an exact Rational.
+- `StockKey(materialCode, colour)`; `StockMovement` (receipt, consumption,
+  adjustment, reversal) with sign rules and strict JSON.
+- `StockLedger`: append-only; refuses duplicate ids, a unit change for an
+  item, reversing a missing/reversal/already-reversed movement or a partial
+  reversal. `balances()`, `quantityOf`, `historyOf` (#91), `stocktake(...)`
+  returns the adjustment to a counted value (null when equal) (#91).
+- `receiptFromPurchase` (#88): purchase units through `UnitConversion`;
+  refuses a conversion that does not give whole base units (never rounds).
+- `consumptionFromPlans` (#92): new bars per material/colour become one
+  consumption each (bars × bar length, mm); used offcut IDs and newly kept
+  offcuts are returned for the app's offcut store (not double-counted).
+  Refuses plans with unplaced pieces. Reversal covers amendment (#87).
+- `stockAlerts` (#90/#91): negative balance (missing receipt?), below
+  minimum, short for given requirements; purchase suggestion rounded up via
+  `UnitConversion`, otherwise the base-unit deficit with «لا تحويل معروف».
+
+### Not included (deliberate)
+- No stock value/costing (prices stay in pricing/app), no reservations
+  model (requirements are passed in), no dates (app stores timestamps),
+  no seeded minimums or pack sizes.
+
+### For Codex (app)
+- Persist movements as rows (JSON above); rebuild `StockLedger` on load;
+  never store balances as the source of truth.
+- On «تأكيد القص»: append `consumptionFromPlans(...).movements`, remove
+  `usedOffcutIds` from the offcut store, add `keptOffcuts`. Amendment =
+  `ledger.reversalOf(id, newId:)`.
+- Purchase invoice screen → `receiptFromPurchase`; show `StockException
+  .messageAr` as-is.
+
+### Checks (Linux, Dart 3.12.2 SDK — same version as the bundled one)
+- `dart format --set-exit-if-changed lib test`: 0 changed.
+- `dart analyze`: No issues found!
+- `dart test`: +237 All tests passed (17 new).
+- Not run: flutter analyze/test (no Flutter here; app files unchanged).
+
 ## Claude — hinged doors engine (CLAUDE-010, roadmap C9) — 2026-12-11
 
 Task: docs/tasks/CLAUDE-010.md. Branch `claude/sliding-doors` (from main;
