@@ -53,6 +53,7 @@ class BackupService {
     this.directory, {
     DateTime Function()? clock,
     Directory? photos,
+    this.appVersion,
   }) : _clock = clock ?? DateTime.now,
        photos =
            photos ?? Directory(p.join(p.dirname(directory.path), 'photos'));
@@ -63,6 +64,10 @@ class BackupService {
   /// Where measurement photos live (next to the backups folder by default).
   final Directory photos;
   final DateTime Function() _clock;
+
+  /// `1.0.0+1`, written into every backup as `appVersion` so a file tells
+  /// which app made it. Informational only: restoring never reads it.
+  final String? appVersion;
 
   AppDatabase get _db => repository.db;
   MeasurementRepository get measurements =>
@@ -82,6 +87,7 @@ class BackupService {
         'format': backupFormat,
         'version': backupFormatVersion,
         'createdAt': now.toIso8601String(),
+        'appVersion': ?appVersion,
         'catalogue': (await CatalogueRepository(_db).load()).toJson(),
         'production': await ProductionRepository(_db).exportState(),
         'templates': await TemplateRepository(_db).exportRows(),

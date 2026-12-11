@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../app/app_version.dart';
 import 'auto_backup.dart';
 import 'backup_service.dart';
 import 'database.dart';
@@ -34,5 +35,6 @@ Future<AppStorage?> openDeviceStorage() async {
   final repo = DesignRepository(db);
   await ProductionRepository(db).importLegacySettings();
   final dir = Directory(p.join(docs.path, 'PVC DIAMOND', 'backups'));
-  return AppStorage(repo, BackupService(repo, dir));
+  final version = await AppVersion.load();
+  return AppStorage(repo, BackupService(repo, dir, appVersion: version.full));
 }

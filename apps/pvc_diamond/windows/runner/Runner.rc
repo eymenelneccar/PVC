@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.pvcdiamond" "\0"
-            VALUE "FileDescription", "pvc_diamond" "\0"
+            VALUE "FileDescription", "PVC DIAMOND" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "pvc_diamond" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.pvcdiamond. All rights reserved." "\0"
             VALUE "OriginalFilename", "pvc_diamond.exe" "\0"
-            VALUE "ProductName", "pvc_diamond" "\0"
+            VALUE "ProductName", "PVC DIAMOND" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

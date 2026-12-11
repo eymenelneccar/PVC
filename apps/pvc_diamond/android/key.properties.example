@@ -1,0 +1,7 @@
+# Copy to key.properties (git-ignored) on the build machine only.
+# Never commit key.properties or the .jks file.
+# Keep the keystore OUTSIDE the repository (an absolute path is fine).
+storeFile=C:/pvc-keys/pvc-diamond-upload.jks
+storePassword=CHANGE_ME
+keyAlias=upload
+keyPassword=CHANGE_ME

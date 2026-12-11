@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../app/app_version.dart';
+
 import '../../data/catalogue_repository.dart';
 import '../../data/storage.dart';
 import '../catalogue/catalogue_page.dart';
@@ -91,8 +93,28 @@ class SettingsPage extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 12),
+          const AppVersionTile(),
         ],
       ),
     );
   }
+}
+
+/// «الإصدار 1.0.0 (بناء 1)», read from the bundled pubspec.
+class AppVersionTile extends StatelessWidget {
+  const AppVersionTile({super.key});
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<AppVersion>(
+    future: AppVersion.load(DefaultAssetBundle.of(context)),
+    builder: (context, snap) => ListTile(
+      key: const ValueKey('settings-version'),
+      leading: const Icon(Icons.info_outline),
+      title: Text(
+        snap.data?.label ?? (snap.hasError ? 'الإصدار غير معروف' : 'الإصدار …'),
+      ),
+      subtitle: const Text('PVC DIAMOND'),
+    ),
+  );
 }
