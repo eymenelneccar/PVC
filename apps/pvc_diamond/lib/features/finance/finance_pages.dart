@@ -11,6 +11,7 @@ import '../../data/quote_repository.dart';
 import '../../documents/cut_sheet_pdf.dart';
 import '../../documents/finance_pdf.dart';
 import 'finance_widgets.dart';
+import '../help/help_widgets.dart';
 
 Future<WorkshopHeader> workshopHeader(AppDatabase db) async =>
     WorkshopHeader.fromFields(await QuoteRepository(db).settings());
@@ -178,7 +179,10 @@ class _StatementPageState extends State<StatementPage> {
                 if (s.entries.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 24),
-                    child: Text('لا حركات على هذا الحساب.'),
+                    child: Text(
+                      'لا حركات على هذا الحساب — أصدر عرض سعر لطلبيته أو سجّل دفعة من شاشة الطلبية.',
+                      key: ValueKey('statement-empty'),
+                    ),
                   ),
                 const Divider(),
                 for (final e in s.entries)
@@ -226,7 +230,10 @@ class _DebtsPageState extends State<DebtsPage> {
       body: list == null
           ? const Center(child: Text('جارٍ التحميل'))
           : list.isEmpty
-          ? const Center(child: Text('لا ديون على أي زبون.'))
+          ? const EmptyState(
+              'debts-empty',
+              'لا ديون على أي زبون. عندما يُصدر عرض سعر لطلبية ولا يُدفع كاملاً يظهر الباقي هنا.',
+            )
           : ListView(
               padding: const EdgeInsets.all(12),
               children: [
@@ -323,7 +330,10 @@ class _ChequesPageState extends State<ChequesPage> {
       body: list == null
           ? const Center(child: Text('جارٍ التحميل'))
           : list.isEmpty
-          ? const Center(child: Text('لا شيكات بانتظار الصرف.'))
+          ? const EmptyState(
+              'cheques-empty',
+              'لا شيكات بانتظار الصرف. لتسجيل شيك اضغط «قبض دفعة» في الطلبية واختر «شيك».',
+            )
           : ListView(
               padding: const EdgeInsets.all(12),
               children: [
@@ -434,7 +444,10 @@ class _CashboxPageState extends State<CashboxPage> {
             if (d.totals.isEmpty)
               const Padding(
                 padding: EdgeInsets.all(16),
-                child: Text('لا حركات في الصندوق بعد.'),
+                child: Text(
+                  'لا حركات في الصندوق بعد — كل دفعة تقبضها أو مصروف تسجّله في طلبية يظهر هنا.',
+                  key: ValueKey('cashbox-empty'),
+                ),
               ),
             for (final MapEntry(key: currency, value: t) in d.totals.entries)
               Card(
@@ -462,7 +475,10 @@ class _CashboxPageState extends State<CashboxPage> {
               ),
             const SizedBox(height: 8),
             if (d.movements.isEmpty && d.totals.isNotEmpty)
-              const Text('لا حركات في هذا اليوم.'),
+              const Text(
+                'لا حركات في هذا اليوم. اختر يوماً آخر لترى حركاته.',
+                key: ValueKey('cashbox-day-empty'),
+              ),
             for (final m in d.movements)
               ListTile(
                 contentPadding: EdgeInsets.zero,

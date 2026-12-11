@@ -17,6 +17,8 @@ import '../orders/orders_page.dart';
 import '../production/cut_jobs_page.dart';
 import '../settings/settings_page.dart';
 import '../stock/stock_pages.dart';
+import '../help/help_widgets.dart';
+import '../help/help_texts.dart';
 
 /// The start screen (release-plan §4): three large buttons, a few small
 /// links, and today's alerts. Everything else is one step deeper.
@@ -187,6 +189,7 @@ class _HomePageState extends State<HomePage> {
             ),
           ],
         ),
+        actions: const [HelpButton(HelpTopic.home)],
       ),
       body: RefreshIndicator(
         onRefresh: load,
@@ -196,6 +199,8 @@ class _HomePageState extends State<HomePage> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (widget.storage case final s?)
+                  FirstRunTour(db: s.repository.db, clock: widget.clock),
                 if (widget.storage == null)
                   const Padding(
                     padding: EdgeInsets.only(bottom: 12),

@@ -99,6 +99,14 @@ class _MaterialRulesPageState extends State<MaterialRulesPage> {
               ),
             ],
           ),
+          if (version.steelRules.isEmpty && version.accessoryRules.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                'لا قواعد مواد بعد — اضغط «إضافة أو تعديل حديد» أو «إضافة أو تعديل إكسسوار».',
+                key: ValueKey('material-rules-empty'),
+              ),
+            ),
           for (final r in version.steelRules)
             ListTile(
               title: Text('${r.id} · ${r.steelCode}'),

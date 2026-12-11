@@ -5,6 +5,8 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../data/production_repository.dart';
 import 'production_page.dart' show cutAngles;
+import '../help/help_widgets.dart';
+import '../help/help_texts.dart';
 
 /// One piece in cutting order: material plan, bar, cut.
 typedef SawPiece = (CuttingPlan plan, BarPlan bar, CutPlacement cut);
@@ -282,7 +284,11 @@ class _SawModePageState extends State<SawModePage> {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('وضع المنشار'), toolbarHeight: 48),
+      appBar: AppBar(
+        title: const Text('وضع المنشار'),
+        toolbarHeight: 48,
+        actions: const [HelpButton(HelpTopic.saw)],
+      ),
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, box) {

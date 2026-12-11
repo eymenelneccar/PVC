@@ -22,6 +22,8 @@ import 'calculation_panel.dart';
 import 'design_state.dart';
 import 'templates_page.dart';
 import 'window_painter.dart';
+import '../help/help_widgets.dart';
+import '../help/help_texts.dart';
 
 final sampleSystem = experimentalAtlantik750.reference;
 
@@ -1131,6 +1133,8 @@ class _DesignerPageState extends State<DesignerPage> {
           ],
         ),
         actions: [
+          // On a phone «?» is the first entry of «المزيد» (no room left).
+          if (!phone) const HelpButton(HelpTopic.designer),
           IconButton(
             tooltip: 'مواد وشراء وقص',
             icon: const Icon(Icons.factory_outlined),
@@ -1254,9 +1258,23 @@ class _DesignerPageState extends State<DesignerPage> {
                 'pdf' => _openCutSheet(),
                 'templates' => _openTemplates(),
                 'orders' => _openOrders(),
+                'help' => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => const HelpPage(HelpTopic.designer),
+                  ),
+                ),
                 _ => _newDesign(),
               },
               itemBuilder: (_) => [
+                const PopupMenuItem(
+                  key: ValueKey('help-designer'),
+                  value: 'help',
+                  child: ListTile(
+                    leading: Icon(Icons.help_outline),
+                    title: Text('مساعدة: شاشة الرسم'),
+                  ),
+                ),
                 if (widget.orderTarget == null)
                   const PopupMenuItem(
                     value: 'orders',

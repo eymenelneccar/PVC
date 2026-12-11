@@ -22,6 +22,8 @@ import '../finance/finance_pages.dart' show workshopHeader;
 import '../finance/finance_widgets.dart' show DateField, dayInput, dayText;
 import '../orders/order_page.dart';
 import '../production/workshop_settings_page.dart' show askInstallationGap;
+import '../help/help_widgets.dart';
+import '../help/help_texts.dart';
 
 /// Picks one photo file for a measurement line. Replaceable in tests.
 typedef PickPhoto = Future<File?> Function(BuildContext context);
@@ -182,7 +184,10 @@ class _MeasurementsPageState extends State<MeasurementsPage> {
     body: sheets == null
         ? const Center(child: CircularProgressIndicator())
         : sheets!.isEmpty
-        ? const Center(child: Text('لا توجد أوراق قياس بعد.'))
+        ? const EmptyState(
+            'measurements-empty',
+            'لا توجد أوراق قياس بعد — اضغط «ورقة قياس جديدة» عند زيارة الزبون.',
+          )
         : ListView(
             padding: const EdgeInsets.only(bottom: 96),
             children: [
@@ -694,6 +699,7 @@ class _MeasurementSheetPageState extends State<MeasurementSheetPage> {
               ? 'ورقة قياس جديدة'
               : 'ورقة قياس ${s.id} · ${s.statusLabel}',
         ),
+        actions: const [HelpButton(HelpTopic.measurement)],
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator())

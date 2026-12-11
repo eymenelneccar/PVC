@@ -457,7 +457,10 @@ class _CataloguePageState extends State<CataloguePage> {
               if (_catalogue!.companies.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(24),
-                  child: Text('ابدأ بإضافة الشركة التي تتعامل معها الورشة.'),
+                  child: Text(
+                    'لا توجد شركات بعد — اضغط «إضافة شركة» للشركة التي تتعامل معها الورشة، ثم أضف نظامها.',
+                    key: ValueKey('catalogue-empty'),
+                  ),
                 ),
               for (final company in _catalogue!.companies)
                 Card(

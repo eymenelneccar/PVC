@@ -6,6 +6,7 @@ import '../../data/storage.dart';
 import '../finance/finance_pages.dart';
 import '../stock/stock_pages.dart';
 import 'order_page.dart';
+import '../help/help_widgets.dart';
 
 String _date(DateTime d) {
   final l = d.toLocal();
@@ -151,10 +152,11 @@ class _OrdersPageState extends State<OrdersPage> {
             child: list == null
                 ? const Center(child: CircularProgressIndicator())
                 : list.isEmpty
-                ? const Center(
-                    child: Text(
-                      'لا توجد طلبيات. أنشئ طلبية لزبون وأضف إليها تصاميمه.',
-                    ),
+                ? EmptyState(
+                    'orders-empty',
+                    search.trim().isEmpty
+                        ? 'لا توجد طلبيات — اضغط «طلبية جديدة» واكتب اسم الزبون.'
+                        : 'لا طلبية تطابق «${search.trim()}». جرّب اسماً آخر أو امسح البحث.',
                   )
                 : ListView.separated(
                     padding: const EdgeInsets.only(bottom: 88),
@@ -379,7 +381,12 @@ class _CustomersPageState extends State<CustomersPage> {
             child: list == null
                 ? const Center(child: CircularProgressIndicator())
                 : list.isEmpty
-                ? const Center(child: Text('لا يوجد زبائن بعد.'))
+                ? EmptyState(
+                    'customers-empty',
+                    search.trim().isEmpty
+                        ? 'لا يوجد زبائن بعد — اضغط زر «زبون جديد» في أسفل الشاشة.'
+                        : 'لا زبون يطابق «${search.trim()}». جرّب اسماً آخر أو رقم الهاتف.',
+                  )
                 : ListView(
                     padding: const EdgeInsets.only(bottom: 88),
                     children: [

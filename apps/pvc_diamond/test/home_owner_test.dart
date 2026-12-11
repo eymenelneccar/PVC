@@ -21,6 +21,7 @@ import 'package:pvc_diamond/features/orders/order_page.dart';
 import 'package:pvc_diamond/features/stock/stock_pages.dart';
 import 'package:pvc_diamond/main.dart';
 import 'package:pvc_engine/pvc_engine.dart';
+import 'package:pvc_diamond/features/help/help_widgets.dart';
 
 import 'finance_test.dart' show setup, syp;
 import 'orders_test.dart' show snapshot;
@@ -157,6 +158,11 @@ void main() {
       () => Directory.systemTemp.createTemp('pvc_home'),
     ))!;
     final (db, _) = (await t.runAsync(alertFixture))!;
+    // A workshop past its first launch: the first-run tour (tested in
+    // help_tour_test.dart) was already seen on this device.
+    await t.runAsync(
+      () => DeviceSettings(db).write(tourSettingKey, {'closed': 'finished'}),
+    );
     final repo = DesignRepository(db);
     final storage = AppStorage(repo, BackupService(repo, dir));
     await t.pumpWidget(

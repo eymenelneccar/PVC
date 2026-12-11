@@ -274,6 +274,14 @@ class _OrderMoneySectionState extends State<OrderMoneySection> {
             ),
           ),
         ),
+        if (f.receipts.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              'لا دفعات بعد — اضغط «قبض دفعة» عندما يدفع الزبون.',
+              key: ValueKey('receipts-empty'),
+            ),
+          ),
         for (final v in f.receipts.reversed) receiptTile(v),
         if (agreed != null && !ownerOpen)
           Card(
@@ -296,7 +304,11 @@ class _OrderMoneySectionState extends State<OrderMoneySection> {
               childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               children: [
                 for (final v in f.expenses) expenseTile(v),
-                if (f.expenses.isEmpty) const Text('لا مصاريف مسجلة.'),
+                if (f.expenses.isEmpty)
+                  const Text(
+                    'لا مصاريف مسجلة — اضغط «إضافة مصروف» لتسجيل النقل أو أجور التركيب.',
+                    key: ValueKey('expenses-empty'),
+                  ),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: TextButton.icon(

@@ -145,7 +145,16 @@ class _StockPageState extends State<StockPage> {
                   const Padding(
                     padding: EdgeInsets.all(16),
                     child: Text(
-                      'لا حركات في المخزن بعد: أدخل فاتورة شراء أو جرداً.',
+                      'لا حركات في المخزن بعد — اضغط «فاتورة شراء» أو أدخل جرداً.',
+                      key: ValueKey('stock-empty'),
+                    ),
+                  )
+                else if (shown.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text(
+                      'لا مادة تطابق البحث أو التصفية. امسح البحث أو اختر «الكل».',
+                      key: ValueKey('stock-filter-empty'),
                     ),
                   ),
                 for (final i in shown)
@@ -314,7 +323,11 @@ class _StockItemPageState extends State<StockItemPage> {
                 ),
                 const SizedBox(height: 8),
                 Text('سجل الحركات', style: theme.textTheme.titleMedium),
-                if (history.isEmpty) const Text('لا حركات.'),
+                if (history.isEmpty)
+                  const Text(
+                    'لا حركات لهذه المادة بعد — أدخل فاتورة شراء أو جرداً.',
+                    key: ValueKey('stock-history-empty'),
+                  ),
                 for (final r in history.reversed)
                   Card(
                     key: ValueKey('history-${r.seq}'),

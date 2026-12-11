@@ -12,6 +12,8 @@ import '../production/production_page.dart';
 import '../designer/designer_page.dart';
 import 'order_quote_page.dart';
 import 'orders_page.dart' show CustomerDialog;
+import '../help/help_widgets.dart';
+import '../help/help_texts.dart';
 
 /// One order: its customer, stage, designs (with where each goes), and the
 /// two outputs the workshop needs — one quote and one cutting plan for all.
@@ -201,7 +203,10 @@ class _OrderPageState extends State<OrderPage> {
       context,
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
-          appBar: AppBar(title: Text('عرض سعر · ${order!.title}')),
+          appBar: AppBar(
+            title: Text('عرض سعر · ${order!.title}'),
+            actions: const [HelpButton(HelpTopic.quote)],
+          ),
           body: OrderQuotePage(
             db: designs.db,
             orderId: widget.orderId,
@@ -256,6 +261,7 @@ class _OrderPageState extends State<OrderPage> {
       appBar: AppBar(
         title: Text(o.title),
         actions: [
+          const HelpButton(HelpTopic.order),
           IconButton(
             tooltip: 'تعديل اسم الطلبية والملاحظات',
             icon: const Icon(Icons.edit_outlined),

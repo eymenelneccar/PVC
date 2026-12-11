@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../data/design_repository.dart';
 import '../../data/production_repository.dart';
 import 'saw_mode_page.dart';
+import '../help/help_widgets.dart';
 
 /// Saved design ids a cut plan was made for, read from its signature
 /// (current design first, then the ones added with it). Empty when the plan
@@ -94,7 +95,12 @@ class _CutJobsPageState extends State<CutJobsPage> {
       body: list == null
           ? Center(child: Text(error ?? 'جارٍ التحميل'))
           : list.isEmpty
-          ? const Center(child: Text('لا توجد خطط قص محفوظة.'))
+          ? EmptyState(
+              'cut-jobs-empty',
+              widget.unconfirmedOnly
+                  ? 'لا خطط قص تنتظر التأكيد. كل الخطط المحفوظة مؤكدة.'
+                  : 'لا توجد خطط قص محفوظة — افتح «المواد والقص للطلبية كاملة» من الطلبية، ثم احفظ خطة القص.',
+            )
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
