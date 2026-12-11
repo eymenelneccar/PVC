@@ -40,6 +40,20 @@ void main() {
       expect(parseLength('1000.1', unit: LengthUnit.cm), isNull);
     });
 
+    test('unit suffixes override the field unit, per term (AGENT-013)', () {
+      expect(parseLength('150cm'), 1500);
+      expect(parseLength('150 CM'), 1500);
+      expect(parseLength('١٥٠سم'), 1500);
+      expect(parseLength('1500mm', unit: LengthUnit.cm), 1500);
+      expect(parseLength('1200+35'), 1235);
+      expect(parseLength('120cm+35'), 1235, reason: 'bare term in mm');
+      expect(parseLength('120+3.5', unit: LengthUnit.cm), 1235);
+      expect(parseLength('1200مم-2سم'), 1180);
+      for (final bad in ['150m', 'cm150', '150cmcm', '1e3', '2*600', '(1)']) {
+        expect(parseLength(bad), isNull, reason: bad);
+      }
+    });
+
     test('uses the active unit by default', () {
       lengthUnit.value = LengthUnit.cm;
       expect(parseLength('120'), 1200);

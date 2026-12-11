@@ -10,6 +10,7 @@ import '../../data/storage.dart';
 import '../catalogue/catalogue_page.dart';
 import '../designer/designer_page.dart';
 import '../finance/finance_pages.dart';
+import '../measurements/measurement_pages.dart';
 import '../orders/order_page.dart';
 import '../orders/orders_page.dart';
 import '../production/cut_jobs_page.dart';
@@ -205,6 +206,12 @@ class _HomePageState extends State<HomePage> {
                           repo: OrderRepository(s.repository.db),
                         ),
                       ),
+                    ),
+                    _Link(
+                      'home-measurements',
+                      Icons.straighten,
+                      'القياسات',
+                      () => open((s) => MeasurementsPage(storage: s)),
                     ),
                     _Link(
                       'home-debts',

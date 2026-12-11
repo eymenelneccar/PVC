@@ -449,7 +449,7 @@ void main() {
       final doc =
           jsonDecode(await File(file.path).readAsString())
               as Map<String, dynamic>;
-      expect(doc['version'], 7);
+      expect(doc['version'], backupFormatVersion);
       final before = await repo.orderFinance(o);
 
       await repo.receive(o, amount: syp(1), method: 'cash', date: day2);

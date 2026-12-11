@@ -303,21 +303,32 @@ String normalizeDigits(String text) {
   return out.toString();
 }
 
-final _expression = RegExp(r'^[+-]?\d+(\.\d+)?([+-]\d+(\.\d+)?)*$');
-final _term = RegExp(r'[+-]?\d+(\.\d+)?');
+const _unitSuffix = r'(mm|cm|مم|سم)?';
+final _expression = RegExp(
+  '^[+-]?\\d+(\\.\\d+)?$_unitSuffix([+-]\\d+(\\.\\d+)?$_unitSuffix)*\$',
+);
+final _term = RegExp('([+-]?)(\\d+(?:\\.\\d+)?)$_unitSuffix');
 
 /// Parses a length typed in [unit] (default: the active unit) into whole
-/// millimetres. Accepts Arabic digits, decimals and simple sums such as
-/// `1200+35` or `٩٨٫٥`. Returns null for anything else, for values that are
-/// not a whole millimetre (e.g. 98.25 cm), or outside 1..[max] mm.
+/// millimetres. Accepts Arabic digits, decimals, simple sums such as
+/// `1200+35` or `٩٨٫٥`, and a unit after any term (`150cm`, `1200mm+3.5سم`)
+/// that overrides [unit] for that term. Never evaluates anything else.
+/// Returns null for anything else, for values that are not a whole
+/// millimetre (e.g. 98.25 cm), or outside 1..[max] mm.
 int? parseLength(String text, {LengthUnit? unit, int max = maxDimensionMm}) {
-  final s = normalizeDigits(text).replaceAll(RegExp(r'\s'), '');
+  final s = normalizeDigits(text).replaceAll(RegExp(r'\s'), '').toLowerCase();
   if (s.isEmpty || !_expression.hasMatch(s)) return null;
-  var total = 0.0;
+  final fallback = (unit ?? lengthUnit.value).factor;
+  var mm = 0.0;
   for (final m in _term.allMatches(s)) {
-    total += double.parse(m[0]!);
+    final factor = switch (m[3]) {
+      'mm' || 'مم' => 1,
+      'cm' || 'سم' => 10,
+      _ => fallback,
+    };
+    final v = double.parse(m[2]!) * factor;
+    mm += m[1] == '-' ? -v : v;
   }
-  final mm = total * (unit ?? lengthUnit.value).factor;
   final rounded = mm.round();
   if ((mm - rounded).abs() > 1e-6) return null;
   return rounded <= 0 || rounded > max ? null : rounded;
@@ -333,9 +344,10 @@ String formatLength(int mm, [LengthUnit? unit]) {
   return rest == 0 ? '$whole' : '$whole.$rest';
 }
 
-/// Digits (incl. Arabic-Indic), decimal separators, + and - for lengths.
+/// Digits (incl. Arabic-Indic), decimal separators, + and -, and the
+/// letters of a unit suffix (mm, cm, مم, سم) for lengths.
 final lengthInputFormatter = FilteringTextInputFormatter.allow(
-  RegExp(r'[0-9\u0660-\u0669\u06F0-\u06F9.,\u066B+\-]'),
+  RegExp(r'[0-9\u0660-\u0669\u06F0-\u06F9.,\u066B+\-cmCMمس]'),
 );
 
 /// Whole numbers only (incl. Arabic-Indic digits).

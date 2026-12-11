@@ -25,7 +25,7 @@ class WorkshopHeader {
 /// Customer documents never carry cost, expenses or profit: only what the
 /// customer agreed to and paid.
 
-Future<pw.Widget> _header(WorkshopHeader w) async {
+Future<pw.Widget> workshopPdfHeader(WorkshopHeader w) async {
   final logo = await rootBundle.loadString('assets/brand/logo-mono.svg');
   return pw.Column(
     children: [
@@ -92,7 +92,7 @@ Future<Uint8List> buildReceiptPdf(
   PdfFonts fonts,
 ) async {
   final r = d.row;
-  final head = await _header(workshop);
+  final head = await workshopPdfHeader(workshop);
   final doc = pw.Document(title: receiptTitle(d), author: workshop.name);
   doc.addPage(
     pw.Page(
@@ -170,7 +170,7 @@ Future<Uint8List> buildStatementPdf(
   PdfFonts fonts,
   DateTime printedAt,
 ) async {
-  final head = await _header(workshop);
+  final head = await workshopPdfHeader(workshop);
   pw.Widget cell(String text, {bool header = false}) => pw.Padding(
     padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
     child: ArText(

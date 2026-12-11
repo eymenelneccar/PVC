@@ -32,6 +32,7 @@ class _WorkshopSettingsPageState extends State<WorkshopSettingsPage> {
     final next = WorkshopSettings(
       minimumGlassAreaMm2: settings.minimumGlassAreaMm2,
       minimumGlassAreaSource: settings.minimumGlassAreaSource,
+      installationGapMm: settings.installationGapMm,
       saws: {...settings.saws},
       conversions: {...settings.conversions},
     );
@@ -114,6 +115,7 @@ class _WorkshopSettingsPageState extends State<WorkshopSettingsPage> {
                   WorkshopSettings(
                     saws: settings.saws,
                     conversions: settings.conversions,
+                    installationGapMm: settings.installationGapMm,
                     minimumGlassAreaMm2: area == null
                         ? null
                         : (area * 1000000).round(),
@@ -195,6 +197,21 @@ class _WorkshopSettingsPageState extends State<WorkshopSettingsPage> {
                 : '${(settings.minimumGlassAreaMm2! / 1000000).toStringAsFixed(3)} م² · ${settings.minimumGlassAreaSource}',
           ),
           onTap: editGlassMinimum,
+        ),
+        ListTile(
+          key: const ValueKey('installation-gap'),
+          title: const Text('فراغ التركيب من كل جهة'),
+          subtitle: Text(
+            settings.installationGapMm == null
+                ? 'غير محدد — يُسأل عنه عند قياس فتحة جدار'
+                : '${settings.installationGapMm} مم من كل جهة (يُطرح من فتحة الجدار)',
+          ),
+          onTap: () async {
+            final repo = widget.repository;
+            if (repo == null) return;
+            final next = await askInstallationGap(context, repo);
+            if (next != null && mounted) setState(() => settings = next);
+          },
         ),
         for (final s in settings.saws.values)
           ListTile(
@@ -362,4 +379,74 @@ class _SettingsDialogState extends State<SettingsDialog> {
       ),
     ],
   );
+}
+
+/// Asks the installation gap per side (mm) and saves it in the workshop
+/// settings. Returns the saved settings, or null when cancelled.
+Future<WorkshopSettings?> askInstallationGap(
+  BuildContext context,
+  ProductionRepository repository,
+) async {
+  final current = await repository.settings();
+  if (!context.mounted) return null;
+  final controller = TextEditingController(
+    text: current.installationGapMm?.toString() ?? '',
+  );
+  final mm = await showDialog<int>(
+    context: context,
+    builder: (context) {
+      String? problem;
+      return StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: const Text('فراغ التركيب من كل جهة'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'يُطرح من كل جهة من مقاس فتحة الجدار للحصول على مقاس الإطار. '
+                'لا توجد قيمة مفترضة: أدخل ما تعمل به ورشتك.',
+              ),
+              TextField(
+                key: const ValueKey('installation-gap-mm'),
+                controller: controller,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText:
+                      'الفراغ بالمليمتر (0 إلى ${WorkshopSettings.maxInstallationGapMm})',
+                  errorText: problem,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              key: const ValueKey('save-installation-gap'),
+              onPressed: () {
+                final v = int.tryParse(normalizeDigits(controller.text).trim());
+                if (v == null ||
+                    v < 0 ||
+                    v > WorkshopSettings.maxInstallationGapMm) {
+                  refresh(
+                    () => problem =
+                        'أدخل عدداً صحيحاً من 0 إلى ${WorkshopSettings.maxInstallationGapMm}.',
+                  );
+                  return;
+                }
+                Navigator.pop(context, v);
+              },
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+  if (mm == null) return null;
+  final next = (await repository.settings()).withInstallationGap(mm);
+  await repository.saveSettings(next);
+  return next;
 }

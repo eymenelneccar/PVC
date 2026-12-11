@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import 'database.dart';
 import 'finance_repository.dart';
+import 'measurement_repository.dart';
 
 /// Arabic labels for [orderStages] (plan #81).
 const orderStageLabels = {
@@ -146,6 +147,9 @@ class OrderRepository {
     if (orders.isNotEmpty) {
       throw const FormatException('للزبون طلبيات؛ احذفها أولاً.');
     }
+    if (await MeasurementRepository(db).hasSheetsForCustomer(id)) {
+      throw const FormatException('للزبون أوراق قياس؛ لا يمكن حذفه.');
+    }
     await (db.delete(db.customers)..where((t) => t.id.equals(id))).go();
   }
 
@@ -213,6 +217,7 @@ class OrderRepository {
         'للطلبية مبلغ أو دفعات أو مصاريف؛ لا يمكن حذفها.',
       );
     }
+    await MeasurementRepository(db).unlinkOrder(id);
     await (db.delete(db.orders)..where((t) => t.id.equals(id))).go();
   }
 
@@ -529,6 +534,7 @@ class OrderRepository {
 
 class OrderRows {
   const OrderRows(this.customers, this.orders, this.items, this.orderIds);
+  Set<int> get customerIds => {for (final c in customers) c.id.value};
   final List<CustomersCompanion> customers;
   final List<OrdersCompanion> orders;
   final List<OrderItemsCompanion> items;

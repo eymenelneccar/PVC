@@ -4,6 +4,7 @@ import 'order_quote_repository.dart';
 import 'finance_repository.dart';
 import 'production_repository.dart';
 import 'stock_repository.dart';
+import 'measurement_repository.dart';
 import 'template_repository.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:pvc_engine/pvc_engine.dart';
@@ -23,8 +24,10 @@ const backupFormat = 'pvc-diamond-backup';
 /// (purchase invoices, ledger movements, minimums). Files of versions 1–5
 /// still restore only when no orders exist (their design ids may not match
 /// the orders); files of versions 1–6 only when no order money and no stock
-/// rows exist (they would be orphaned or wiped).
-const backupFormatVersion = 7;
+/// rows exist (they would be orphaned or wiped). 8 adds site measurement
+/// sheets with their photos (base64, each at most 2 MB, 3 per line); files
+/// of versions 1–7 restore only when no measurement sheet exists.
+const backupFormatVersion = 8;
 
 /// One backup file on disk.
 class BackupFile {
@@ -44,14 +47,25 @@ class BackupFile {
 ///
 /// Not yet: encryption (roadmap A2 follow-up). Files are plain JSON.
 class BackupService {
-  BackupService(this.repository, this.directory, {DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
+  BackupService(
+    this.repository,
+    this.directory, {
+    DateTime Function()? clock,
+    Directory? photos,
+  }) : _clock = clock ?? DateTime.now,
+       photos =
+           photos ?? Directory(p.join(p.dirname(directory.path), 'photos'));
 
   final DesignRepository repository;
   final Directory directory;
+
+  /// Where measurement photos live (next to the backups folder by default).
+  final Directory photos;
   final DateTime Function() _clock;
 
   AppDatabase get _db => repository.db;
+  MeasurementRepository get measurements =>
+      MeasurementRepository(_db, photos: photos);
 
   Future<BackupFile> create({String label = 'backup'}) async {
     final now = _clock().toUtc();
@@ -69,6 +83,7 @@ class BackupService {
         'orderQuotes': await OrderQuoteRepository(_db).exportRows(),
         'finance': await FinanceRepository(_db).exportRows(),
         'stock': await StockRepository(_db).exportRows(),
+        'measurements': await measurements.exportRows(),
         'designs': [
           for (final r in rows)
             {
@@ -242,8 +257,29 @@ class BackupService {
         'هذه النسخة أقدم من المخزن ولا تحتويه؛ استعادتها تحذف حركات المخزن.',
       );
     }
+    MeasurementRows? measurementRows;
+    if (version >= 8) {
+      measurementRows = MeasurementRepository.parseRows(
+        header['measurements'],
+        customerIds: orderRows!.customerIds,
+        orderIds: orderRows.orderIds,
+        designIds: ids,
+        receiptIds: {
+          for (final r in financeRows!.receipts)
+            if (r.id.present) r.id.value,
+        },
+      );
+    } else if (!await measurements.isEmpty()) {
+      throw const FormatException(
+        'هذه النسخة أقدم من أوراق القياس ولا تحتويها؛ استعادتها تحذف أوراق القياس.',
+      );
+    }
     await create(label: 'before-restore');
+    if (measurementRows != null) {
+      await measurements.writePhotos(measurementRows);
+    }
     await _db.transaction(() async {
+      await measurements.clear();
       await StockRepository(_db).clear();
       await FinanceRepository(_db).clear();
       await OrderQuoteRepository(_db).clear();
@@ -266,6 +302,9 @@ class BackupService {
         await FinanceRepository(_db).insertRows(financeRows);
       }
       if (stockRows != null) await StockRepository(_db).insertRows(stockRows);
+      if (measurementRows != null) {
+        await measurements.insertRows(measurementRows);
+      }
     });
     return rows.length;
   }

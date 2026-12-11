@@ -9,6 +9,7 @@ import 'package:pvc_diamond/data/database.dart';
 import 'package:pvc_diamond/data/design_repository.dart';
 import 'package:pvc_diamond/data/device_settings.dart';
 import 'package:pvc_diamond/data/home_alerts.dart';
+import 'package:pvc_diamond/data/measurement_repository.dart';
 import 'package:pvc_diamond/data/order_repository.dart';
 import 'package:pvc_diamond/data/production_repository.dart';
 import 'package:pvc_diamond/data/stock_repository.dart';
@@ -363,6 +364,7 @@ void main() {
       final o = await orders.createOrder(customerId: c, title: 'طلبية');
       await orders.addDesign(o, design, location: 'صالون');
       await db.customStatement('DROP TABLE device_settings');
+      await db.customStatement('DROP TABLE measurement_sheets');
       await db.customStatement('PRAGMA user_version=7');
       await db.close();
 
@@ -372,6 +374,7 @@ void main() {
       expect(await OwnerLock.of(db).isOpen(), isTrue);
       await OwnerLock.of(db).setPin('4829');
       expect(await OwnerLock.of(db).hasPin(), isTrue);
+      expect(await MeasurementRepository(db).isEmpty(), isTrue);
       expect(
         (await db.customSelect('PRAGMA user_version').getSingle())
             .data
