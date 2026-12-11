@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../../data/database.dart';
 import '../../data/order_repository.dart';
 import '../../data/storage.dart';
+import '../finance/export_page.dart';
 import '../finance/finance_pages.dart';
+import '../owner/owner_pin.dart';
 import '../stock/stock_pages.dart';
 import 'order_page.dart';
 import '../help/help_widgets.dart';
@@ -15,8 +17,15 @@ String _date(DateTime d) {
 
 /// «الطلبيات»: every customer order, newest first, with search (plan #18).
 class OrdersPage extends StatefulWidget {
-  const OrdersPage({required this.storage, super.key});
+  const OrdersPage({
+    required this.storage,
+    this.shareExport = shareExportWithSystem,
+    super.key,
+  });
   final AppStorage storage;
+
+  /// How «تصدير إلى Excel» hands the saved file over (replaced in tests).
+  final ShareExport shareExport;
   @override
   State<OrdersPage> createState() => _OrdersPageState();
 }
@@ -73,6 +82,8 @@ class _OrdersPageState extends State<OrdersPage> {
             icon: const Icon(Icons.account_balance_wallet_outlined),
             onSelected: (v) async {
               final db = widget.storage.repository.db;
+              if (v == 'export' && !await requireOwner(context, db)) return;
+              if (!context.mounted) return;
               await Navigator.push(
                 context,
                 MaterialPageRoute<void>(
@@ -80,6 +91,11 @@ class _OrdersPageState extends State<OrdersPage> {
                     'debts' => DebtsPage(db: db),
                     'cheques' => ChequesPage(db: db),
                     'stock' => StockPage(db: db),
+                    'export' => ExportPage(
+                      db: db,
+                      folder: widget.storage.exportFolder,
+                      share: widget.shareExport,
+                    ),
                     _ => CashboxPage(db: db),
                   },
                 ),
@@ -106,6 +122,11 @@ class _OrdersPageState extends State<OrdersPage> {
                 key: ValueKey('open-cashbox'),
                 value: 'cashbox',
                 child: Text('الصندوق'),
+              ),
+              PopupMenuItem(
+                key: ValueKey('open-export'),
+                value: 'export',
+                child: Text('تصدير إلى Excel'),
               ),
             ],
           ),

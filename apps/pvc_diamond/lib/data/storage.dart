@@ -25,6 +25,11 @@ class AppStorage {
   Directory get importFolder =>
       Directory(p.join(p.dirname(backups.directory.path), 'import'));
 
+  /// Where «تصدير إلى Excel» saves its CSV files:
+  /// `Documents/PVC DIAMOND/exports`, next to the backups.
+  Directory get exportFolder =>
+      Directory(p.join(p.dirname(backups.directory.path), 'exports'));
+
   /// The daily automatic backup (uses the backup service's folder).
   AutoBackup get autoBackup => AutoBackup(backups);
 

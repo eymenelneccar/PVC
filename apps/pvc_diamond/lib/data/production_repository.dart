@@ -8,6 +8,7 @@ import 'database.dart';
 import 'stock_repository.dart';
 import 'workshop_settings.dart';
 import 'catalogue_import.dart' show PriceList;
+import 'order_control.dart' show OrderControlSettings;
 
 Map<String, Object?> _object(Object? v) {
   if (v is! Map<String, Object?>) {
@@ -639,6 +640,8 @@ class ProductionRepository {
         systemDefinitionFromJson(j);
       } else if (key == PriceList.recordKey) {
         PriceList.fromJson(j);
+      } else if (key == OrderControlSettings.recordKey) {
+        OrderControlSettings.fromJson(j);
       } else if (RegExp(r'^selection:[1-9][0-9]*$').hasMatch(key)) {
         final ids = _field<List>(j, 'ids');
         if (ids.any((v) => v is! int || v <= 0) ||

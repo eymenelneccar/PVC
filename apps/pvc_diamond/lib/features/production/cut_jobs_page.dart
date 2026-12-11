@@ -1,8 +1,7 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 
 import '../../data/design_repository.dart';
+import '../../data/order_control.dart' show designIdsOfSignature;
 import '../../data/production_repository.dart';
 import 'saw_mode_page.dart';
 import '../help/help_widgets.dart';
@@ -10,20 +9,7 @@ import '../help/help_widgets.dart';
 /// Saved design ids a cut plan was made for, read from its signature
 /// (current design first, then the ones added with it). Empty when the plan
 /// was made for an unsaved draft or the signature cannot be read.
-List<int> jobDesignIds(StoredCutJob job) {
-  try {
-    final j = jsonDecode(job.signature);
-    if (j is! Map) return const [];
-    return [
-      if (j['design'] case final int id) id,
-      if (j['additional'] case final List more)
-        for (final v in more)
-          if (v is int) v,
-    ];
-  } on FormatException {
-    return const [];
-  }
-}
+List<int> jobDesignIds(StoredCutJob job) => designIdsOfSignature(job.signature);
 
 int jobPieceCount(StoredCutJob job) => [
   for (final p in job.plans)

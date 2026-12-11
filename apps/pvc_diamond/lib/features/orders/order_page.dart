@@ -13,6 +13,7 @@ import '../production/production_page.dart';
 import '../designer/designer_page.dart';
 import '../preview/preview_page.dart';
 import '../appointments/appointment_page.dart';
+import 'order_control_section.dart';
 import 'order_quote_page.dart';
 import 'orders_page.dart' show CustomerDialog;
 import '../help/help_widgets.dart';
@@ -432,6 +433,11 @@ class _OrderPageState extends State<OrderPage> {
           ),
           const SizedBox(height: 24),
           OrderMoneySection(
+            db: designs.db,
+            orderId: o.id,
+            refreshToken: moneyToken,
+          ),
+          OrderControlSection(
             db: designs.db,
             orderId: o.id,
             refreshToken: moneyToken,
