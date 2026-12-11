@@ -2685,3 +2685,128 @@ Flutter 3.44.8 / Dart 3.12.2, Linux cloud container. 164 tests before,
 4. Type «1,500,000 قديمة» in a receipt and in pricing; turn on «سطر الليرة
    القديمة في PDF» and issue a quote.
 5. A fresh install: the tour on home, «?» on each screen, empty lists.
+
+## Claude Code agent (thread, Claude Opus 5.5) — colour preview + appointments (AGENT-015) — 2026-12-11
+
+Branch `agent/preview-appointments` from the tip of `agent/ship-1.0`
+(617e767, after AGENT-014's handoff). Two commits in order, pushed, **not
+merged**:
+
+| Part | Commit | What |
+|---|---|---|
+| 1 | fbc78d1 | Coloured customer preview (#84) |
+| 2 | 595b9e4 | Installation appointments (#85) |
+
+`packages/pvc_engine` and `GridWindowDesign` are untouched (`git diff
+origin/agent/ship-1.0 -- packages` is empty). No new packages. No keys or
+generated builds added.
+
+### Part 1 — coloured customer preview
+- Files: `lib/data/design_preview.dart` (colours, background, placement,
+  table `design_previews`, backup rows), `lib/features/preview/
+  preview_page.dart` and `preview_painter.dart`, small changes in
+  `elevation_scene.dart`, `window_painter.dart`, `cut_sheet_pdf.dart`,
+  `order_quote_pdf.dart`, `order_quote_page.dart`, `order_page.dart`,
+  `saved_designs_page.dart`, `measurement_repository.dart`,
+  `backup_service.dart`, `database.dart`.
+- «معاينة ملوّنة» from a saved design (library menu) and from an order
+  line. Six colours: أبيض، أنثراسيت RAL 7016، كريمي، بني، بلوط ذهبي، جوز;
+  inside and outside separately. The two woods are a drawn (vector) grain,
+  no foil pictures. Glass gets a soft sheen. Background: none, a plain
+  wall, or a house photo (picked, or one of the measurement-sheet photos of
+  the lines that became this design); on the photo the window is dragged
+  and its corner resized, and the place is saved per design.
+- **Inside vs outside:** the designer's elevation is the inside view. The
+  outside is the same drawing mirrored, without handles and hinges, with
+  the outside colour.
+- «مشاركة صورة» renders a PNG, writes it to `Documents/PVC DIAMOND/
+  previews` and opens the share sheet on a phone (the folder on desktop).
+  The picture has no prices.
+- Order quote: switch «إضافة المعاينة الملوّنة إلى عرض السعر» (off by
+  default) adds a coloured drawing per item to the PDF with its colours and
+  «توضيحية». The colours are frozen into the quote's fields when it is
+  issued, so a later colour change does not change an issued quote.
+  **Colours never touch cuts, glass or prices** (tests compare the
+  snapshot JSON and the quote totals before/after a colour change).
+- Data: separate table (schema 9), so `DesignSnapshot` JSON is unchanged.
+  Backup format 10 carries `previews` and the photos they use (base64,
+  same 2 MB limit as measurement photos), strict parsing; a version 9 file
+  restores with no previews.
+- Phone fix found by a test: dragging the window on the photo scrolled the
+  page instead; the canvas now claims the drag when the finger is on the
+  window (`_WindowDragRecognizer`).
+
+### Part 2 — appointments
+- Files: `lib/data/appointments.dart` (model, Arabic date helpers, clash
+  rule, share text, repository, backup rows), `lib/features/appointments/
+  appointments_page.dart` (calendar) and `appointment_page.dart` (editor
+  and share), `lib/documents/appointment_pdf.dart` (A6 card); small
+  changes in `database.dart` (schema 10), `backup_service.dart` (format
+  11), `home_alerts.dart`, `home_page.dart`, `order_page.dart`,
+  `measurement_pages.dart`, `finance_pages.dart` (`shareWithSystem` takes
+  a `subject`).
+- «المواعيد» on home. Month view (grid, Saturday first, Levantine month
+  names «شباط»، «كانون الأول», dots per kind, red when a day has a clash)
+  with the selected day's list under it; week view lists the 7 days. Each
+  appointment: order (required), kind قياس/تسليم/تركيب, date, time,
+  duration, team (free text), address (filled from the customer or the
+  measurement sheet), notes, status قادم/تم/أُجّل.
+- Created from the order page («موعد تركيب»; the page shows «الموعد
+  القادم») and from a saved measurement sheet («موعد قياس»; if the
+  customer has no order yet, one button makes «قياس — <address>»). Order
+  delete now says it deletes its appointments (FK cascade).
+- **Clash:** same team (spaces and case ignored, empty team never
+  clashes), both «قادم», times overlap (back to back is not an overlap).
+  The editor shows a warning and still saves; the calendar marks both.
+- Home alerts: «مواعيد اليوم» and «مواعيد الغد» (upcoming only), both open
+  the calendar.
+- «مشاركة الموعد»: dialog with the text, e.g. «مرحباً أبو محمد، موعد تركيب
+  شبابيكم يوم السبت 13 شباط 2027 الساعة 9:30 صباحاً. العنوان: …», a copy
+  button, and «إرسال» which makes the card PDF and goes through the
+  existing `shareWithSystem` (share sheet on phone, opens the file on
+  desktop). Team and notes are not in the text or the card.
+- Times are stored as wall-clock text `YYYY-MM-DDTHH:MM` (the workshop's
+  local time), not UTC, so a phone set to another zone or a DST change does
+  not move a visit.
+- Backup format 11 adds `appointments` (strict: unknown keys, an order not
+  in the file, bad date, duration outside 15 min–24 h, unknown kind or
+  status, repeated id → refused, nothing changes). A file older than 11 is
+  **refused while appointments exist** on the device (it would delete
+  them), with an Arabic message; on a device with none it restores.
+
+### Checks (literal last lines, run on 595b9e4)
+```
+dart format --set-exit-if-changed lib test
+Formatted 120 files (0 changed) in 1.67 seconds.
+flutter analyze --no-pub
+No issues found! (ran in 3.5s)
+flutter test --no-pub
+02:07 +224 ~4: All tests passed!
+packages/pvc_engine: dart test
+00:02 +249: All tests passed!
+```
+The 4 skipped are the screenshot tests (off unless asked). New tests:
+`test/preview_test.dart` (12) and `test/appointments_test.dart` (13),
+including migration 8→9 and 9→10 on a FILE database built by the previous
+code, and backup round trips for formats 10 and 11.
+
+### Screenshots
+`docs/screenshots/preview-phone-390.png`, `preview-desktop-1280.png`,
+`appointments-phone-390.png`, `appointments-desktop-1280.png`. Made by
+widget tests that render the real pages with the app theme and the real
+Arabic fonts and save the frame as PNG (no device): `flutter test --no-pub
+--dart-define=SCREENSHOTS=true test/preview_screenshots_test.dart
+test/appointments_screenshots_test.dart`. The desktop preview uses a
+synthetic facade picture made in the test, not a real house photo.
+
+### Limits and not tried
+- Not run on Windows, an Android phone or a printer; the share sheet, the
+  photo picker and the date/time pickers were not used on a real device
+  (tests inject the share and the picker and start from a chosen day).
+- Appointments have no reminders/notifications on the phone; the alert is
+  only on home. No repeat appointments. Team is free text, not a list.
+- The colour list is fixed in code; real foil colours of a supplier are
+  not modelled. The outside view has no hardware by design.
+- Old backups (before 11) cannot be restored on a device that has
+  appointments; the owner has to delete the appointments first or use a
+  newer backup.
