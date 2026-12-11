@@ -342,6 +342,7 @@ void main() {
       // (display settings only; nothing to manufacture or bill is lost).
       final old = jsonDecode(await File(file.path).readAsString()) as Map;
       old['version'] = 9;
+      (old['stock'] as Map).remove('cancellations'); // added in 12
       old.remove('previews');
       final oldFile = File('${dir2.path}/old.json')
         ..writeAsStringSync(jsonEncode(old));

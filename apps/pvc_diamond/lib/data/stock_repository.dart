@@ -76,6 +76,25 @@ class InvoiceLine {
   final int count;
 }
 
+class PurchaseInvoiceView {
+  const PurchaseInvoiceView({
+    required this.id,
+    required this.supplier,
+    required this.number,
+    required this.date,
+    required this.lines,
+    this.cancelReason,
+    this.cancelledAt,
+  });
+  final int id;
+  final String supplier, number;
+  final DateTime date;
+  final List<StockMovement> lines;
+  final String? cancelReason;
+  final DateTime? cancelledAt;
+  bool get cancelled => cancelReason != null;
+}
+
 class StockItem {
   const StockItem(this.balance, this.conversion, this.minimum);
   final StockBalance balance;
@@ -93,8 +112,16 @@ String movementKindAr(StockMovement m) => switch (m.kind) {
 
 /// Parsed, validated stock rows of a backup.
 class StockRows {
-  const StockRows(this.invoices, this.movements, this.minimums);
+  const StockRows(
+    this.invoices,
+    this.movements,
+    this.minimums, [
+    this.cancellations = const [],
+  ]);
   final List<Map<String, Object?>> invoices;
+
+  /// Cancelled purchase invoices (backup format 12 and later).
+  final List<Map<String, Object?>> cancellations;
   final List<Map<String, Object?>> movements;
   final List<Map<String, Object?>> minimums;
 }
@@ -117,6 +144,16 @@ class StockRepository {
       'CREATE TABLE IF NOT EXISTS stock_minimums (material_code TEXT NOT NULL, colour TEXT NOT NULL, unit TEXT NOT NULL, minimum INTEGER NOT NULL CHECK(minimum >= 0), PRIMARY KEY(material_code, colour))',
     );
   }
+
+  /// Schema 11 (AGENT-016 part 2) only ADDS this table: one row per
+  /// cancelled purchase invoice. The invoice row itself never changes.
+  static Future<void> createVersion11Tables(
+    AppDatabase db,
+  ) => db.customStatement(
+    'CREATE TABLE IF NOT EXISTS purchase_invoice_cancellations (invoice_id INTEGER PRIMARY KEY REFERENCES purchase_invoices(id), reason TEXT NOT NULL, cancelled_at INTEGER NOT NULL)',
+  );
+
+  static const maxReasonLength = 500;
 
   static int _ms(DateTime d) => d.millisecondsSinceEpoch;
   static DateTime _date(int ms) => DateTime.fromMillisecondsSinceEpoch(ms);
@@ -241,15 +278,99 @@ class StockRepository {
   Future<List<Map<String, Object?>>> invoices() async => [
     for (final r
         in await db
-            .customSelect('SELECT * FROM purchase_invoices ORDER BY id')
+            .customSelect(
+              'SELECT i.*, c.reason AS cancel_reason, c.cancelled_at FROM purchase_invoices i LEFT JOIN purchase_invoice_cancellations c ON c.invoice_id = i.id ORDER BY i.id',
+            )
             .get())
       {
         'id': r.read<int>('id'),
         'supplier': r.read<String>('supplier'),
         'number': r.read<String>('number'),
         'date': _date(r.read<int>('date')),
+        'cancelReason': r.readNullable<String>('cancel_reason'),
+        'cancelledAt': switch (r.readNullable<int>('cancelled_at')) {
+          final int ms => _date(ms),
+          null => null,
+        },
       },
   ];
+
+  /// Purchase invoices with their lines (newest first), for «فواتير الشراء».
+  Future<List<PurchaseInvoiceView>> invoiceViews() async {
+    final ledger = await this.ledger();
+    return [
+      for (final i in (await invoices()).reversed)
+        PurchaseInvoiceView(
+          id: i['id']! as int,
+          supplier: i['supplier']! as String,
+          number: i['number']! as String,
+          date: i['date']! as DateTime,
+          cancelReason: i['cancelReason'] as String?,
+          cancelledAt: i['cancelledAt'] as DateTime?,
+          lines: [
+            for (final m in ledger.movements)
+              if (m.kind == StockMovementKind.receipt &&
+                  m.reference == 'invoice:${i['id']}')
+                m,
+          ],
+        ),
+    ];
+  }
+
+  /// «إلغاء الفاتورة» (AGENT-016 part 2): appends the exact reversal of
+  /// every stock movement of invoice [id] and records the cancellation with
+  /// [reason]. Nothing is deleted or edited. Refused when the invoice is
+  /// already cancelled, or when reversing would leave a balance below zero
+  /// because the goods were already used (the message names those items).
+  Future<void> cancelInvoice(int id, String reason) => db.transaction(() async {
+    final why = reason.trim();
+    if (why.isEmpty) throw const FormatException('اكتب سبب إلغاء الفاتورة.');
+    if (why.length > maxReasonLength) {
+      throw const FormatException('سبب الإلغاء طويل جداً.');
+    }
+    final invoice = (await invoices()).where((i) => i['id'] == id).firstOrNull;
+    if (invoice == null) throw const FormatException('الفاتورة غير موجودة.');
+    if (invoice['cancelReason'] != null) {
+      throw const FormatException('الفاتورة ملغاة مسبقاً.');
+    }
+    final ledger = await this.ledger();
+    final lines = [
+      for (final m in ledger.movements)
+        if (m.kind == StockMovementKind.receipt &&
+            m.reference == 'invoice:$id' &&
+            !ledger.isReversed(m.id))
+          m,
+    ];
+    final byKey = <StockKey, (UsageUnit, int)>{};
+    for (final m in lines) {
+      final (_, q) = byKey[m.key] ?? (m.unit, 0);
+      byKey[m.key] = (m.unit, q + m.quantity);
+    }
+    final used = [
+      for (final MapEntry(key: key, value: (unit, q)) in byKey.entries)
+        if (ledger.quantityOf(key) - q < 0)
+          '${key.colour.isEmpty ? key.materialCode : '${key.materialCode} · ${key.colour}'}: '
+              'الرصيد ${usageText(ledger.quantityOf(key), unit)}، '
+              'الفاتورة ${usageText(q, unit)}',
+    ];
+    if (used.isNotEmpty) {
+      throw FormatException(
+        'لا يمكن إلغاء الفاتورة لأن بعض بضاعتها استُعملت:\n'
+        '${used.join('\n')}\n'
+        'إذا كان الرصيد خاطئاً صحّحه بالجرد أولاً.',
+      );
+    }
+    final note =
+        'إلغاء فاتورة ${invoice['number']} من ${invoice['supplier']}: $why';
+    await append([
+      for (final m in lines)
+        ledger.reversalOf(m.id, newId: 'rev-${m.id}', note: note),
+    ], _clock());
+    await db.customStatement(
+      'INSERT INTO purchase_invoice_cancellations(invoice_id,reason,cancelled_at) VALUES(?,?,?)',
+      [id, why, _ms(_clock())],
+    );
+  });
 
   // ------------------------------------------------------------- stocktake
 
@@ -367,6 +488,7 @@ class StockRepository {
     for (final t in [
       'stock_movements',
       'purchase_invoices',
+      'purchase_invoice_cancellations',
       'stock_minimums',
     ]) {
       final n =
@@ -414,6 +536,19 @@ class StockRepository {
           'minimum': m.minimum,
         },
     ],
+    'cancellations': [
+      for (final r
+          in await db
+              .customSelect(
+                'SELECT * FROM purchase_invoice_cancellations ORDER BY invoice_id',
+              )
+              .get())
+        {
+          'invoiceId': r.read<int>('invoice_id'),
+          'reason': r.read<String>('reason'),
+          'cancelledAt': _iso(r.read<int>('cancelled_at')),
+        },
+    ],
   };
 
   /// Strict parse of a backup's stock section. [jobs] are the cut jobs of
@@ -421,12 +556,18 @@ class StockRepository {
   /// a job, an unconfirmed job holds no net consumption, and a confirmed one
   /// holds exactly what its plans take (or nothing, for jobs confirmed
   /// before the stock ledger existed).
+  ///
+  /// [withCancellations]: the file is of backup format 12 or later and must
+  /// carry `cancellations` (cancelled purchase invoices). Every receipt of a
+  /// cancelled invoice must be reversed exactly once, and no receipt of
+  /// another invoice may be reversed.
   static StockRows parseRows(
     Object? raw,
-    Map<int, (bool, List<CuttingPlan>)> jobs,
-  ) {
+    Map<int, (bool, List<CuttingPlan>)> jobs, {
+    bool withCancellations = true,
+  }) {
     try {
-      return _parse(raw, jobs);
+      return _parse(raw, jobs, withCancellations);
     } on FormatException {
       rethrow;
     } on StockException catch (e) {
@@ -439,6 +580,7 @@ class StockRepository {
   static StockRows _parse(
     Object? raw,
     Map<int, (bool, List<CuttingPlan>)> jobs,
+    bool withCancellations,
   ) {
     Map<String, Object?> obj(Object? v, Set<String> keys) {
       if (v is! Map<String, Object?> ||
@@ -458,7 +600,12 @@ class StockRepository {
       return d.millisecondsSinceEpoch;
     }
 
-    final root = obj(raw, {'invoices', 'movements', 'minimums'});
+    final root = obj(raw, {
+      'invoices',
+      'movements',
+      'minimums',
+      if (withCancellations) 'cancellations',
+    });
     final invoices = <Map<String, Object?>>[];
     final invoiceIds = <int>{};
     for (final v in f<List>(root, 'invoices')) {
@@ -525,6 +672,33 @@ class StockRepository {
       throw const FormatException('فاتورة شراء بلا مواد في النسخة.');
     }
 
+    final cancellations = <Map<String, Object?>>[];
+    final cancelled = <int>{};
+    for (final v in withCancellations ? f<List>(root, 'cancellations') : []) {
+      final j = obj(v, {'invoiceId', 'reason', 'cancelledAt'});
+      final id = f<int>(j, 'invoiceId');
+      final reason = f<String>(j, 'reason');
+      if (!invoiceIds.contains(id) ||
+          !cancelled.add(id) ||
+          reason.trim().isEmpty ||
+          reason.length > maxReasonLength) {
+        throw const FormatException('إلغاء فاتورة غير صالح في النسخة.');
+      }
+      cancellations.add({
+        'invoiceId': id,
+        'reason': reason,
+        'cancelledAt': date(j, 'cancelledAt'),
+      });
+    }
+    // A cancelled invoice has every receipt reversed; any other has none.
+    for (final m in ledger.movements) {
+      if (m.kind != StockMovementKind.receipt) continue;
+      final id = int.parse(m.reference.substring('invoice:'.length));
+      if (ledger.isReversed(m.id) != cancelled.contains(id)) {
+        throw FormatException('عكس فاتورة الشراء $id لا يطابق حالتها.');
+      }
+    }
+
     // Net consumption of every cut job against its plans.
     for (final MapEntry(key: id, value: (confirmed, plans)) in jobs.entries) {
       final net = <StockKey, int>{};
@@ -571,10 +745,11 @@ class StockRepository {
         'minimum': min.minimum,
       });
     }
-    return StockRows(invoices, movements, minimums);
+    return StockRows(invoices, movements, minimums, cancellations);
   }
 
   Future<void> clear() async {
+    await db.customStatement('DELETE FROM purchase_invoice_cancellations');
     await db.customStatement('DELETE FROM stock_movements');
     await db.customStatement('DELETE FROM purchase_invoices');
     await db.customStatement('DELETE FROM stock_minimums');
@@ -598,6 +773,12 @@ class StockRepository {
       await db.customStatement(
         'INSERT INTO stock_minimums(material_code,colour,unit,minimum) VALUES(?,?,?,?)',
         [n['materialCode'], n['colour'], n['unit'], n['minimum']],
+      );
+    }
+    for (final c in rows.cancellations) {
+      await db.customStatement(
+        'INSERT INTO purchase_invoice_cancellations(invoice_id,reason,cancelled_at) VALUES(?,?,?)',
+        [c['invoiceId'], c['reason'], c['cancelledAt']],
       );
     }
   }

@@ -40,7 +40,9 @@ const backupFormat = 'pvc-diamond-backup';
 /// the designs fall back to white on a plain wall). 11 adds the order
 /// appointments (`appointments`); files of versions 1–10 restore only when
 /// no appointment exists (restoring them would delete the appointments).
-const backupFormatVersion = 11;
+/// 12 adds cancelled purchase invoices (`stock.cancellations`, AGENT-016);
+/// a file of versions 7–11 has none (its stock replaces the device's).
+const backupFormatVersion = 12;
 
 /// One backup file on disk.
 class BackupFile {
@@ -285,7 +287,7 @@ class BackupService {
             v['confirmed'] == true,
             plansFromJson(v['plans']),
           ),
-      });
+      }, withCancellations: version >= 12);
     } else if (!await StockRepository(_db).isEmpty()) {
       throw const FormatException(
         'هذه النسخة أقدم من المخزن ولا تحتويه؛ استعادتها تحذف حركات المخزن.',

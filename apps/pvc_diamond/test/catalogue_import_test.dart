@@ -478,6 +478,7 @@ void main() {
           jsonDecode(await File(old.path).readAsString())
               as Map<String, Object?>;
       v8['version'] = 8;
+      (v8['stock']! as Map).remove('cancellations'); // added in 12
       final v8File = File(p.join(dir.path, 'v8.json'));
       await v8File.writeAsString(jsonEncode(v8));
       await service.restore(v8File.path);

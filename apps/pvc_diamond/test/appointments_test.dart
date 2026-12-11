@@ -383,6 +383,7 @@ void main() {
       // A version-10 file would delete the appointments: refused.
       final old = jsonDecode(await File(file.path).readAsString()) as Map;
       old['version'] = 10;
+      (old['stock'] as Map).remove('cancellations'); // added in 12
       old.remove('appointments');
       final oldFile = File('${dir.path}/old.json')
         ..writeAsStringSync(jsonEncode(old));
@@ -460,7 +461,8 @@ void main() {
               .single,
           db.schemaVersion,
         );
-        expect(db.schemaVersion, 10);
+        // 10 when written; AGENT-016 adds schema 11 on top.
+        expect(db.schemaVersion, greaterThanOrEqualTo(10));
         await db.close();
         await dir.delete(recursive: true);
       },

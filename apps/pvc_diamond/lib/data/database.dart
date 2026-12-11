@@ -197,7 +197,7 @@ class AppDatabase extends _$AppDatabase {
 
   /// Bump with a written migration step for every schema change.
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -211,9 +211,10 @@ class AppDatabase extends _$AppDatabase {
       await _createVersion8Tables();
       await _createVersion9Tables();
       await _createVersion10Tables();
+      await StockRepository.createVersion11Tables(this);
     },
     onUpgrade: (m, from, to) async {
-      if (from < 1 || to > 10 || from >= to) {
+      if (from < 1 || to > 11 || from >= to) {
         throw UnsupportedError('No migration from schema $from to $to.');
       }
       if (from < 2 && to >= 2) {
@@ -239,6 +240,9 @@ class AppDatabase extends _$AppDatabase {
       if (from < 8 && to >= 8) await _createVersion8Tables();
       if (from < 9 && to >= 9) await _createVersion9Tables();
       if (from < 10 && to >= 10) await _createVersion10Tables();
+      if (from < 11 && to >= 11) {
+        await StockRepository.createVersion11Tables(this);
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');

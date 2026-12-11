@@ -89,6 +89,10 @@ class _StockPageState extends State<StockPage> {
             key: const ValueKey('stock-menu'),
             tooltip: 'جرد أو حد أدنى أو فواتير',
             onSelected: (v) async {
+              if (v == 'invoices') {
+                await open(PurchaseInvoicesPage(db: widget.db));
+                return;
+              }
               if (v == 'take' && !await requireOwner(context, widget.db)) {
                 return;
               }
@@ -113,6 +117,11 @@ class _StockPageState extends State<StockPage> {
                 key: ValueKey('minimum-new'),
                 value: 'min',
                 child: Text('حد أدنى لمادة'),
+              ),
+              PopupMenuItem(
+                key: ValueKey('open-invoices'),
+                value: 'invoices',
+                child: Text('فواتير الشراء'),
               ),
             ],
           ),
@@ -807,5 +816,151 @@ class _PurchaseInvoicePageState extends State<PurchaseInvoicePage> {
         ),
       ],
     ),
+  );
+}
+
+/// «فواتير الشراء»: every purchase invoice with its lines; a wrong one is
+/// cancelled with a reason (AGENT-016 part 2) — never deleted.
+class PurchaseInvoicesPage extends StatefulWidget {
+  const PurchaseInvoicesPage({required this.db, super.key});
+  final AppDatabase db;
+  @override
+  State<PurchaseInvoicesPage> createState() => _PurchaseInvoicesPageState();
+}
+
+class _PurchaseInvoicesPageState extends State<PurchaseInvoicesPage> {
+  late final repo = StockRepository(widget.db);
+  List<PurchaseInvoiceView>? invoices;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final v = await repo.invoiceViews();
+      if (mounted) setState(() => invoices = v);
+    } on FormatException catch (e) {
+      if (mounted) setState(() => error = e.message);
+    }
+  }
+
+  Future<void> cancel(PurchaseInvoiceView i) async {
+    if (!await requireOwner(context, widget.db) || !mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => CancelInvoiceDialog(repo: repo, invoice: i),
+    );
+    if (ok == true) await load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = invoices;
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('فواتير الشراء')),
+      body: error != null
+          ? Center(child: Text(error!))
+          : list == null
+          ? const Center(child: Text('جارٍ التحميل'))
+          : list.isEmpty
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'لا فواتير شراء بعد — أدخلها من «فاتورة شراء» في المخزن.',
+                  key: ValueKey('invoices-empty'),
+                ),
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.all(12),
+              children: [
+                for (final i in list)
+                  Card(
+                    key: ValueKey('invoice-${i.id}'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'فاتورة ${i.number} · ${i.supplier}',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              decoration: i.cancelled
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                            ),
+                          ),
+                          Text(
+                            dayText(i.date),
+                            style: theme.textTheme.bodySmall,
+                          ),
+                          for (final m in i.lines)
+                            Text(
+                              '${_keyText(m.key)}: ${usageText(m.quantity, m.unit)}',
+                              style: i.cancelled
+                                  ? const TextStyle(
+                                      decoration: TextDecoration.lineThrough,
+                                    )
+                                  : null,
+                            ),
+                          if (i.cancelled)
+                            Text(
+                              'ملغاة ${dayText(i.cancelledAt!)}: ${i.cancelReason}',
+                              key: ValueKey('invoice-${i.id}-cancelled'),
+                              style: TextStyle(color: theme.colorScheme.error),
+                            )
+                          else
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: TextButton.icon(
+                                key: ValueKey('cancel-invoice-${i.id}'),
+                                onPressed: () => cancel(i),
+                                icon: const Icon(Icons.block),
+                                label: const Text('إلغاء الفاتورة'),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+}
+
+class CancelInvoiceDialog extends StatefulWidget {
+  const CancelInvoiceDialog({
+    required this.repo,
+    required this.invoice,
+    super.key,
+  });
+  final StockRepository repo;
+  final PurchaseInvoiceView invoice;
+  @override
+  State<CancelInvoiceDialog> createState() => _CancelInvoiceDialogState();
+}
+
+class _CancelInvoiceDialogState extends MoneyFormState<CancelInvoiceDialog> {
+  @override
+  Future<void> save() =>
+      widget.repo.cancelInvoice(widget.invoice.id, c('cancel-reason').text);
+
+  @override
+  Widget build(BuildContext context) => dialog(
+    'إلغاء الفاتورة ${widget.invoice.number}',
+    'confirm-cancel-invoice',
+    [
+      const Text(
+        'تُعكس كل مواد الفاتورة في المخزن وتبقى الفاتورة ظاهرة مشطوبة. لا يُحذف شيء.',
+      ),
+      field('cancel-reason', 'سبب الإلغاء (إلزامي)', lines: 2),
+    ],
   );
 }

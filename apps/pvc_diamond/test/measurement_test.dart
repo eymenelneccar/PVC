@@ -411,6 +411,7 @@ void main() {
     // A version-7 file would wipe the sheets: refused while sheets exist.
     final old = jsonDecode(await File(file.path).readAsString()) as Map;
     old['version'] = 7;
+    (old['stock'] as Map).remove('cancellations'); // added in 12
     old.remove('measurements');
     final oldFile = File('${dir2.path}/old.json')
       ..writeAsStringSync(jsonEncode(old));
