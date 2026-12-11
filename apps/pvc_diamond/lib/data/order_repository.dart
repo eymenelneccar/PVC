@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import 'database.dart';
+import 'finance_repository.dart';
 
 /// Arabic labels for [orderStages] (plan #81).
 const orderStageLabels = {
@@ -206,6 +207,11 @@ class OrderRepository {
     )..where((t) => t.orderId.equals(id) & t.deletedAt.isNull())).get();
     if (quotes.isNotEmpty) {
       throw const FormatException('صدر للطلبية عرض سعر؛ لا يمكن حذفها.');
+    }
+    if (await FinanceRepository(db).hasRows(id)) {
+      throw const FormatException(
+        'للطلبية مبلغ أو دفعات أو مصاريف؛ لا يمكن حذفها.',
+      );
     }
     await (db.delete(db.orders)..where((t) => t.id.equals(id))).go();
   }

@@ -6,6 +6,8 @@ import '../../data/database.dart';
 import '../../data/design_repository.dart';
 import '../../data/order_repository.dart';
 import '../../data/storage.dart';
+import '../finance/finance_pages.dart';
+import '../finance/order_money_section.dart';
 import '../production/production_page.dart';
 import 'order_quote_page.dart';
 import 'orders_page.dart' show CustomerDialog;
@@ -27,6 +29,7 @@ class _OrderPageState extends State<OrderPage> {
   Customer? customer;
   List<OrderLine> lines = [];
   String? error;
+  int moneyToken = 0;
 
   @override
   void initState() {
@@ -175,6 +178,7 @@ class _OrderPageState extends State<OrderPage> {
         ),
       ),
     );
+    if (mounted) setState(() => moneyToken++);
   }
 
   /// Opens materials and cutting for ALL the order's designs together.
@@ -252,7 +256,21 @@ class _OrderPageState extends State<OrderPage> {
               },
             ),
           ),
-          const SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const ValueKey('customer-statement'),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      StatementPage(db: designs.db, customerId: c.id),
+                ),
+              ),
+              icon: const Icon(Icons.receipt_long_outlined),
+              label: const Text('كشف حساب الزبون'),
+            ),
+          ),
           DropdownButtonFormField<String>(
             key: const ValueKey('order-stage'),
             initialValue: o.stage,
@@ -348,6 +366,12 @@ class _OrderPageState extends State<OrderPage> {
             onPressed: openProduction,
             icon: const Icon(Icons.factory_outlined),
             label: const Text('المواد والقص للطلبية كاملة'),
+          ),
+          const SizedBox(height: 24),
+          OrderMoneySection(
+            db: designs.db,
+            orderId: o.id,
+            refreshToken: moneyToken,
           ),
         ],
       ),

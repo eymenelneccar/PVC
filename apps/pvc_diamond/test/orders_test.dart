@@ -224,7 +224,7 @@ void main() {
       final doc =
           jsonDecode(await File(file.path).readAsString())
               as Map<String, dynamic>;
-      expect(doc['version'], 6);
+      expect(doc['version'], backupFormatVersion);
 
       await repo.removeItem((await repo.lines(o)).first.itemId);
       await repo.createCustomer(name: 'زبون بعد النسخ');
@@ -259,7 +259,15 @@ void main() {
     final file = File('${dir.path}/db.sqlite');
     var db = AppDatabase(NativeDatabase(file));
     final id = await DesignRepository(db).create('محفوظ', snapshot(1500, 1500));
-    for (final t in ['order_quotes', 'order_items', 'orders', 'customers']) {
+    for (final t in [
+      'order_expenses',
+      'order_receipts',
+      'order_agreed_totals',
+      'order_quotes',
+      'order_items',
+      'orders',
+      'customers',
+    ]) {
       await db.customStatement('DROP TABLE $t');
     }
     await db.customStatement('PRAGMA user_version=5');
@@ -277,7 +285,7 @@ void main() {
           .data
           .values
           .single,
-      6,
+      db.schemaVersion,
     );
     await db.close();
     await dir.delete(recursive: true);

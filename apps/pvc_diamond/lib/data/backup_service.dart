@@ -1,6 +1,7 @@
 import 'quote_repository.dart';
 import 'order_repository.dart';
 import 'order_quote_repository.dart';
+import 'finance_repository.dart';
 import 'production_repository.dart';
 import 'template_repository.dart';
 import 'package:drift/drift.dart' show Value;
@@ -17,9 +18,11 @@ import 'design_repository.dart';
 const backupFormat = 'pvc-diamond-backup';
 
 /// 5 adds immutable issued quotes; 6 adds customers, orders and order
-/// quotes. Files of versions 1–5 still restore (only when no orders exist,
-/// because their design ids may not match the orders).
-const backupFormatVersion = 6;
+/// quotes; 7 adds order money (agreed totals, receipts, expenses). Files of
+/// versions 1–5 still restore only when no orders exist (their design ids
+/// may not match the orders); files of versions 1–6 only when no order money
+/// exists (it would be orphaned or attached to other orders).
+const backupFormatVersion = 7;
 
 /// One backup file on disk.
 class BackupFile {
@@ -62,6 +65,7 @@ class BackupService {
         'quotes': await QuoteRepository(_db).exportRows(),
         'orders': await OrderRepository(_db).exportRows(),
         'orderQuotes': await OrderQuoteRepository(_db).exportRows(),
+        'finance': await FinanceRepository(_db).exportRows(),
         'designs': [
           for (final r in rows)
             {
@@ -210,8 +214,20 @@ class BackupService {
         'هذه النسخة أقدم من الطلبيات ولا تحتويها؛ استعادتها تحذف ربط الطلبيات بالتصاميم.',
       );
     }
+    FinanceRows? financeRows;
+    if (version >= 7) {
+      financeRows = FinanceRepository.parseRows(
+        header['finance'],
+        orderRows!.orderIds,
+      );
+    } else if (!await FinanceRepository(_db).isEmpty()) {
+      throw const FormatException(
+        'هذه النسخة أقدم من الدفعات ولا تحتويها؛ استعادتها تحذف دفعات الطلبيات.',
+      );
+    }
     await create(label: 'before-restore');
     await _db.transaction(() async {
+      await FinanceRepository(_db).clear();
       await OrderQuoteRepository(_db).clear();
       await OrderRepository(_db).clear();
       await _db.delete(_db.savedDesigns).go();
@@ -227,6 +243,9 @@ class BackupService {
       if (orderRows != null) await OrderRepository(_db).insertRows(orderRows);
       if (orderQuotes != null) {
         await OrderQuoteRepository(_db).insertRows(orderQuotes);
+      }
+      if (financeRows != null) {
+        await FinanceRepository(_db).insertRows(financeRows);
       }
     });
     return rows.length;

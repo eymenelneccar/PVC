@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../data/database.dart';
 import '../../data/order_repository.dart';
 import '../../data/storage.dart';
+import '../finance/finance_pages.dart';
 import 'order_page.dart';
 
 String _date(DateTime d) {
@@ -64,6 +65,42 @@ class _OrdersPageState extends State<OrdersPage> {
       appBar: AppBar(
         title: const Text('الطلبيات'),
         actions: [
+          PopupMenuButton<String>(
+            key: const ValueKey('finance-menu'),
+            tooltip: 'المال',
+            icon: const Icon(Icons.account_balance_wallet_outlined),
+            onSelected: (v) async {
+              final db = widget.storage.repository.db;
+              await Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => switch (v) {
+                    'debts' => DebtsPage(db: db),
+                    'cheques' => ChequesPage(db: db),
+                    _ => CashboxPage(db: db),
+                  },
+                ),
+              );
+              await load();
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                key: ValueKey('open-debts'),
+                value: 'debts',
+                child: Text('الديون'),
+              ),
+              PopupMenuItem(
+                key: ValueKey('open-cheques'),
+                value: 'cheques',
+                child: Text('الشيكات'),
+              ),
+              PopupMenuItem(
+                key: ValueKey('open-cashbox'),
+                value: 'cashbox',
+                child: Text('الصندوق'),
+              ),
+            ],
+          ),
           IconButton(
             key: const ValueKey('customers'),
             tooltip: 'الزبائن',

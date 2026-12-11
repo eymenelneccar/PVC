@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
 import 'database.dart';
+import 'finance_repository.dart';
 import 'pricing_models.dart';
 import 'quote_repository.dart' show newUuid;
 
@@ -163,6 +164,7 @@ class OrderQuoteRepository {
           (previous.isEmpty || previous.any((q) => q.orderId != orderId))) {
         throw const FormatException('سلسلة نسخ العرض غير موجودة لهذه الطلبية.');
       }
+      await FinanceRepository.checkOrderCurrency(db, orderId, result.currency);
       final id = newUuid();
       final version = previous.isEmpty
           ? 1

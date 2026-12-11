@@ -107,6 +107,65 @@ class OrderQuotes extends Table {
   ];
 }
 
+/// The amount agreed for an order when no order quote was issued (#95).
+/// Append-only: the latest row is the agreed total.
+class OrderAgreedTotals extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get orderId => integer().references(Orders, #id)();
+  TextColumn get currency => text()();
+  IntColumn get amountMinor => integer()();
+  TextColumn get note => text().withLength(max: 500)();
+  DateTimeColumn get createdAt => dateTime()();
+}
+
+/// Money received for an order, or the reversal of an earlier receipt
+/// (#95–#97). Append-only: a mistake is cancelled by a reversal row, never
+/// edited or deleted. Only the cheque status fields change later.
+///
+/// [appliedMinor] is the amount in [orderCurrency], converted once at
+/// [rateMilli] (liras per dollar × 1000) when the receipt was taken.
+class OrderReceipts extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get serial => integer().unique()();
+  IntColumn get orderId => integer().references(Orders, #id)();
+  TextColumn get kind => text()();
+  IntColumn get reversesId =>
+      integer().nullable().unique().references(OrderReceipts, #id)();
+  DateTimeColumn get date => dateTime()();
+  TextColumn get currency => text()();
+  IntColumn get amountMinor => integer()();
+  TextColumn get orderCurrency => text()();
+  IntColumn get appliedMinor => integer()();
+  IntColumn get rateMilli => integer().nullable()();
+  TextColumn get method => text()();
+  TextColumn get chequeNumber => text().withLength(max: 60)();
+  TextColumn get chequeBank => text().withLength(max: 120)();
+  DateTimeColumn get chequeDue => dateTime().nullable()();
+  TextColumn get chequeStatus => text().nullable()();
+  DateTimeColumn get chequeStatusAt => dateTime().nullable()();
+  TextColumn get note => text().withLength(max: 500)();
+  DateTimeColumn get createdAt => dateTime()();
+}
+
+/// Owner-only costs of an order (#100): transport, installation labour...
+/// Append-only like [OrderReceipts]. Never shown on customer documents.
+class OrderExpenses extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get orderId => integer().references(Orders, #id)();
+  TextColumn get kind => text()();
+  IntColumn get reversesId =>
+      integer().nullable().unique().references(OrderExpenses, #id)();
+  DateTimeColumn get date => dateTime()();
+  TextColumn get description => text().withLength(min: 1, max: 200)();
+  TextColumn get currency => text()();
+  IntColumn get amountMinor => integer()();
+  TextColumn get orderCurrency => text()();
+  IntColumn get appliedMinor => integer()();
+  IntColumn get rateMilli => integer().nullable()();
+  TextColumn get note => text().withLength(max: 500)();
+  DateTimeColumn get createdAt => dateTime()();
+}
+
 /// Order stages in workflow order (plan #81).
 const orderStages = ['quote', 'approved', 'production', 'installed', 'closed'];
 
@@ -119,6 +178,9 @@ const orderStages = ['quote', 'approved', 'production', 'installed', 'closed'];
     Orders,
     OrderItems,
     OrderQuotes,
+    OrderAgreedTotals,
+    OrderReceipts,
+    OrderExpenses,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -130,7 +192,7 @@ class AppDatabase extends _$AppDatabase {
 
   /// Bump with a written migration step for every schema change.
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -142,7 +204,7 @@ class AppDatabase extends _$AppDatabase {
       await _createProductionTables();
     },
     onUpgrade: (m, from, to) async {
-      if (from < 1 || to > 6 || from >= to) {
+      if (from < 1 || to > 7 || from >= to) {
         throw UnsupportedError('No migration from schema $from to $to.');
       }
       if (from < 2 && to >= 2) {
@@ -158,6 +220,11 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(orders);
         await m.createTable(orderItems);
         await m.createTable(orderQuotes);
+      }
+      if (from < 7 && to >= 7) {
+        await m.createTable(orderAgreedTotals);
+        await m.createTable(orderReceipts);
+        await m.createTable(orderExpenses);
       }
     },
     beforeOpen: (details) async {
