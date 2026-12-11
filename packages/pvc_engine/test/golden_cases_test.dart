@@ -519,7 +519,7 @@ void main() {
       expect(
         out.toString(),
         contains(
-          'الملخص: عدد الحالات 6 — طابقت 6، اختلفت 0، غير مدعومة 0، '
+          'الملخص: عدد الحالات 8 — طابقت 8، اختلفت 0، غير مدعومة 0، '
           'غير صالحة 0.',
         ),
       );
@@ -530,6 +530,8 @@ void main() {
         'perge_sliding_two_sashes_1500x1200.json',
         'shutter195_integrated_1270x1305.json',
         'shutter195_external_1000x1400.json',
+        'shaped_octagon_1200x1500.json',
+        'shaped_gable_1200x1500.json',
       ]) {
         final c = await cli.loadGoldenCaseFile('test/golden/$name');
         expect(c.evidence, GoldenEvidence.experimental, reason: name);

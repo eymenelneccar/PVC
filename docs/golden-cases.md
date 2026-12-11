@@ -107,6 +107,61 @@
 أبواب موثّق. حالة باب قديمة مكتوبة بأعمدة وصفوف ما زالت تُقرأ، وتخرج «غير مدعوم»
 لأن الباب لا يُحسب من شبكة شباك.
 
+## الأشكال الخاصة (`shapedFrame`)
+
+حلق خارجي بشكل خاص (مضلع محدّب) حسب القسم 6.5 من «خطة تطبيق ورش PVC». الهندسة
+مؤكدة رياضياً، لكن كل الحالات تجريبية ولا يوجد خصم تصنيع معتمد. النظام في المحرك
+`shaped-frame-experimental` بالإصدار `0.1.0-plan`.
+
+حقول `design`:
+
+| الحقل | المعنى |
+|---|---|
+| `widthMm` و`heightMm` | المستطيل المحيط بالشكل (عدد صحيح بالمليمتر) |
+| `shape` | `cutCorners` زوايا مقصوصة، `octagon` مثمن، `gable` جملون، `trapezoid` شبه منحرف، `triangle` مثلث |
+| `opening` | `fixed` فقط يُحسب؛ أي فتح آخر يخرج «غير مدعوم» (الضلفات داخل الأشكال غير مدعومة بعد) |
+| `lengthRounding` | مطلوب دائماً: `exact` (يرفض الطول غير الصحيح)، `roundHalfAwayFromZero` لأقرب مليمتر، `ceil` للأعلى، `floor` للأسفل |
+
+حقول كل شكل (مفاتيح شكل آخر تُرفض):
+
+| `shape` | الحقول |
+|---|---|
+| `cutCorners` | واحد أو أكثر من `topLeft`، `topRight`، `bottomLeft`، `bottomRight`، كل منها `{ "horizontalMm": …, "verticalMm": … }` |
+| `octagon` | `corner`: `{ "horizontalMm": …, "verticalMm": … }` نفس القصة في الزوايا الأربع |
+| `gable` | `sideHeightMm` ارتفاع الجانب، و`apexFromLeftMm` بعد القمة عن اليسار (كلاهما مطلوب) |
+| `trapezoid` | `topLeftInsetMm` و`topRightInsetMm` (صفر أو أكثر، لا يكونان صفراً معاً) |
+| `triangle` | `apexFromLeftMm` من 0 إلى العرض |
+
+القطع:
+- الدور `frame` فقط، و`lengthMm` هو الطول على الحافة الخارجية بعد التقريب المعلن
+  في `lengthRounding`، بلا سماحية لحام.
+- الزاويتان بعُشر الدرجة (رقم عشري واحد على الأكثر، من 0.1 إلى 90)، و**مرتّبتان**:
+  `startAngle` هو الطرف الأيسر والقطعة على حافتها الخارجية ووجهها الخارجي نحوك.
+  لذلك 56.3/45 و45/56.3 قطعتان مختلفتين (صورة معكوسة)، بخلاف الشباك.
+- `expectedGlass` قائمة فارغة `[]`؛ الزجاج المشكّل «غير محسوب» لأن خصمه غير معروف.
+
+مثال (`test/golden/shaped_gable_1200x1500.json`):
+
+```json
+"product": "shapedFrame",
+"system": { "id": "shaped-frame-experimental", "version": "0.1.0-plan" },
+"design": { "widthMm": 1200, "heightMm": 1500, "shape": "gable",
+            "sideHeightMm": 1250, "apexFromLeftMm": 600,
+            "opening": "fixed", "lengthRounding": "exact" },
+"expectedPieces": [
+  { "role": "frame", "lengthMm": 1250, "startAngle": 45, "endAngle": 56.3, "quantity": 1 },
+  { "role": "frame", "lengthMm": 1250, "startAngle": 56.3, "endAngle": 45, "quantity": 1 },
+  { "role": "frame", "lengthMm": 1200, "startAngle": 45, "endAngle": 45, "quantity": 1 },
+  { "role": "frame", "lengthMm": 650, "startAngle": 56.3, "endAngle": 67.4, "quantity": 1 },
+  { "role": "frame", "lengthMm": 650, "startAngle": 67.4, "endAngle": 56.3, "quantity": 1 }
+],
+"expectedGlass": []
+```
+
+تقرير الأداة يضيف أسطر «ملاحظة:» تذكر كل طول مقرّب مع قيمته الدقيقة (مثل
+`√282500 ≈ 531.51 مم`) وسياسة التقريب، وأن الأطوال بلا سماحية لحام، واتجاه
+الزوايا، وأن الزجاج غير محسوب.
+
 ## الحقول
 
 | الحقل | مطلوب | المعنى |
@@ -114,7 +169,7 @@
 | `format` | نعم | دائماً `pvc-diamond-golden-case` |
 | `formatVersion` | نعم | دائماً `1` الآن |
 | `id` | نعم | معرّف فريد: حروف لاتينية وأرقام و `_ . -` فقط، حتى 100 حرف |
-| `product` | نعم | `window` شباك، `door` باب، `sliding` جرار، `rollerShutter` أباجور (انظر القسم السابق) |
+| `product` | نعم | `window` شباك، `door` باب، `sliding` جرار، `rollerShutter` أباجور، `shapedFrame` شكل خاص (انظر القسمين السابقين) |
 | `system.id` و`system.version` | نعم | النظام وإصداره كما في المحرك |
 | `source.kind` | نعم | `workshop` ورشة، `catalogue` كتالوج، `referenceDocument` ملف مرجعي |
 | `source.name` | نعم | اسم الورشة أو عنوان الكتالوج أو الملف |
@@ -126,7 +181,7 @@
 | `design.columns[].rows[].opening` | نعم | `fixed` ثابت، `hingedRight` مفصلي يمين، `hingedLeft` مفصلي يسار، `tilt` قلاب |
 | `expectedPieces[].role` | نعم | للشباك: `frame` حلق، `sash` ضلفة، `mullion` قاطع أو عارضة؛ وللمنتجات الأخرى انظر الجدول السابق |
 | `expectedPieces[].lengthMm` | نعم | طول القص الفعلي بالمليمتر |
-| `expectedPieces[].startAngle` و`endAngle` | نعم | زاويتا الطرفين بالدرجات (1 إلى 90؛ 45 للزاوية المشطوفة، 90 للقص المستقيم) |
+| `expectedPieces[].startAngle` و`endAngle` | نعم | زاويتا الطرفين بالدرجات (1 إلى 90؛ 45 للزاوية المشطوفة، 90 للقص المستقيم)؛ للأشكال الخاصة بعُشر الدرجة ومرتّبتان |
 | `expectedPieces[].quantity` | نعم | عدد القطع في شباك واحد |
 | `expectedGlass[]` | نعم (قد تكون فارغة) | `widthMm` و`heightMm` و`quantity` لكل مقاس زجاج |
 | `note` | لا | من قاس ومتى، أو أي ملاحظة |
@@ -142,12 +197,15 @@
 - `expectedPanels` لغير الباب، أو `expectedWindowHeightMm` لغير الأباجور المدمج،
   أو نقصه في أباجور مدمج، أو زجاج في أباجور.
 - إصدار صيغة غير `1`.
+- في الأشكال الخاصة: زاوية بأكثر من رقم عشري، أو مفتاح يخص شكلاً آخر، أو نقص
+  `lengthRounding`، أو زجاج متوقع غير فارغ.
 
 ## كيف تتم المقارنة
 
 - القطع تُقارن حسب الدور وطول القص، والاتجاه (أفقي/عمودي) لا يُسجّل لأن قائمة
   القص لا تذكره. ترتيب القطع في الملف لا يهم، ويجوز تقسيم المجموعة الواحدة.
-- الزاويتان تُعاملان كزوج بلا ترتيب (45/90 هي نفسها 90/45).
+- الزاويتان تُعاملان كزوج بلا ترتيب (45/90 هي نفسها 90/45)، إلا في الأشكال
+  الخاصة حيث الترتيب مهم (انظر قسمها).
 - الكمية للشباك الواحد. الحالة تصف شباكاً واحداً.
 - الزجاج يُقارن بالعرض × الارتفاع كما في الرسم؛ لوح مكتوب مقلوباً (الارتفاع
   مكان العرض) يظهر كفرق.

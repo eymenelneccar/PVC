@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'calculation.dart';
 import 'door.dart';
 import 'experimental_fixtures.dart';
+import 'formula.dart' show MillimetrePolicy;
 import 'grid.dart';
 import 'models.dart';
+import 'shapes.dart';
 import 'shutter.dart';
 import 'sliding.dart';
 import 'system_definition.dart';
@@ -34,8 +36,9 @@ const _maxQuantity = 10000;
 
 /// What the case describes, and so which engine path calculates it:
 /// [window] → `calculateGridWindow`, [door] → `calculateDoor`,
-/// [sliding] → `calculateSlidingWindow`, [rollerShutter] → `calculateShutter`.
-enum GoldenProduct { window, door, sliding, rollerShutter }
+/// [sliding] → `calculateSlidingWindow`, [rollerShutter] → `calculateShutter`,
+/// [shapedFrame] → `calculateShapedFrame` (special-shape outer frame, W2.3).
+enum GoldenProduct { window, door, sliding, rollerShutter, shapedFrame }
 
 /// Kind of piece in a case. The first three are the window roles; a door
 /// adds its [threshold]; a roller shutter has its own five parts.
@@ -72,6 +75,7 @@ Set<GoldenPart> goldenPartsFor(GoldenProduct product) => switch (product) {
     GoldenPart.slat,
     GoldenPart.bottomSlat,
   },
+  GoldenProduct.shapedFrame => {GoldenPart.frame},
 };
 
 /// Arabic name of a case part, for reports.
@@ -215,6 +219,41 @@ final class GoldenShutterDesign {
   final ShutterOperationSide operationSide;
 }
 
+/// Special-shape fields of a case (product `shapedFrame`), as in
+/// [ShapedFrameDesign].
+final class GoldenShapedDesign {
+  const GoldenShapedDesign({
+    required this.shape,
+    required this.opening,
+    required this.lengthRounding,
+  });
+  final FrameShape shape;
+  final OpeningMode opening;
+  final MillimetrePolicy lengthRounding;
+}
+
+/// One group of identical special-shape pieces (product `shapedFrame`).
+///
+/// Angles are in TENTHS of a degree and ORDERED: lay the piece with its
+/// outer edge down and its outer face toward you; start = left end. A
+/// piece and its mirror twin have reversed angles and are different pieces.
+/// [lengthMm] is the whole-mm length after the case's declared rounding.
+final class GoldenShapedPiece {
+  const GoldenShapedPiece({
+    required this.part,
+    required this.lengthMm,
+    required this.startAngleTenths,
+    required this.endAngleTenths,
+    required this.quantity,
+  });
+
+  final GoldenPart part;
+  final int lengthMm;
+  final int startAngleTenths;
+  final int endAngleTenths;
+  final int quantity;
+}
+
 /// A validated golden case. Build it with [GoldenCase.fromJson] or
 /// [parseGoldenCase]; the constructor is private so every case is checked.
 final class GoldenCase {
@@ -236,10 +275,13 @@ final class GoldenCase {
     this.shutter,
     List<GoldenCaseGlass> expectedPanels = const [],
     this.expectedWindowHeightMm,
+    this.shaped,
+    List<GoldenShapedPiece> expectedShapedPieces = const [],
   }) : columns = List.unmodifiable(columns),
        expectedPieces = List.unmodifiable(expectedPieces),
        expectedGlass = List.unmodifiable(expectedGlass),
-       expectedPanels = List.unmodifiable(expectedPanels);
+       expectedPanels = List.unmodifiable(expectedPanels),
+       expectedShapedPieces = List.unmodifiable(expectedShapedPieces);
 
   final String id;
   final GoldenProduct product;
@@ -269,6 +311,13 @@ final class GoldenCase {
 
   /// Height left for the window under an INTEGRATED shutter.
   final int? expectedWindowHeightMm;
+
+  /// Special-shape fields (product `shapedFrame` only).
+  final GoldenShapedDesign? shaped;
+
+  /// Pieces of a `shapedFrame` case (tenths of a degree, ordered angles).
+  /// For that product [expectedPieces] is empty.
+  final List<GoldenShapedPiece> expectedShapedPieces;
 
   /// Strict loader for format version [goldenCaseFormatVersion].
   /// Throws [FormatException] with an Arabic message naming the field.
@@ -314,6 +363,7 @@ final class GoldenCase {
         'kind': s.kind.name,
         'operationSide': s.operationSide.name,
       },
+      if (shaped case final s?) ..._shapedDesignJson(s),
     },
     'expectedPieces': [
       for (final p in expectedPieces)
@@ -322,6 +372,14 @@ final class GoldenCase {
           'lengthMm': p.lengthMm,
           'startAngle': p.startAngle,
           'endAngle': p.endAngle,
+          'quantity': p.quantity,
+        },
+      for (final p in expectedShapedPieces)
+        {
+          'role': p.part.name,
+          'lengthMm': p.lengthMm,
+          'startAngle': _tenthsJson(p.startAngleTenths),
+          'endAngle': _tenthsJson(p.endAngleTenths),
           'quantity': p.quantity,
         },
     ],
@@ -342,6 +400,64 @@ final class GoldenCase {
     'note': ?note,
   };
 }
+
+/// 450 → 45, 694 → 69.4 (JSON numbers).
+num _tenthsJson(int tenths) => tenths % 10 == 0 ? tenths ~/ 10 : tenths / 10;
+
+Map<String, Object?> _shapedDesignJson(GoldenShapedDesign s) {
+  Map<String, Object?> cut(CornerCut c) => {
+    'horizontalMm': c.horizontalMm,
+    'verticalMm': c.verticalMm,
+  };
+  return {
+    'shape': _shapeName(s.shape),
+    'opening': s.opening.name,
+    'lengthRounding': s.lengthRounding.name,
+    ...switch (s.shape) {
+      CutCornersShape(
+        :final topLeft,
+        :final topRight,
+        :final bottomLeft,
+        :final bottomRight,
+      ) =>
+        {
+          if (topLeft != null) 'topLeft': cut(topLeft),
+          if (topRight != null) 'topRight': cut(topRight),
+          if (bottomLeft != null) 'bottomLeft': cut(bottomLeft),
+          if (bottomRight != null) 'bottomRight': cut(bottomRight),
+        },
+      OctagonShape(:final corner) => {'corner': cut(corner)},
+      GableShape(:final sideHeightMm, :final apexFromLeftMm) => {
+        'sideHeightMm': sideHeightMm,
+        'apexFromLeftMm': ?apexFromLeftMm,
+      },
+      TrapezoidShape(:final topLeftInsetMm, :final topRightInsetMm) => {
+        'topLeftInsetMm': topLeftInsetMm,
+        'topRightInsetMm': topRightInsetMm,
+      },
+      TriangleShape(:final apexFromLeftMm) => {
+        'apexFromLeftMm': apexFromLeftMm,
+      },
+    },
+  };
+}
+
+String _shapeName(FrameShape s) => switch (s) {
+  CutCornersShape() => 'cutCorners',
+  OctagonShape() => 'octagon',
+  GableShape() => 'gable',
+  TrapezoidShape() => 'trapezoid',
+  TriangleShape() => 'triangle',
+};
+
+/// Design keys of each `shapedFrame` shape, besides the common ones.
+const _shapeKeys = {
+  'cutCorners': {'topLeft', 'topRight', 'bottomLeft', 'bottomRight'},
+  'octagon': {'corner'},
+  'gable': {'sideHeightMm', 'apexFromLeftMm'},
+  'trapezoid': {'topLeftInsetMm', 'topRightInsetMm'},
+  'triangle': {'apexFromLeftMm'},
+};
 
 /// Parses a golden-case JSON document. Throws [FormatException] (Arabic).
 GoldenCase parseGoldenCase(String text) {
@@ -522,10 +638,22 @@ final class _CaseReader {
           'kind',
           'operationSide',
         },
+        GoldenProduct.shapedFrame => {
+          'widthMm',
+          'heightMm',
+          'shape',
+          'opening',
+          'lengthRounding',
+        },
       },
-      optional: product == GoldenProduct.door && !legacyDoorGrid
-          ? {'transomFromLeafBottomMm', 'lowerFill'}
-          : const {},
+      optional: switch (product) {
+        GoldenProduct.door when !legacyDoorGrid => {
+          'transomFromLeafBottomMm',
+          'lowerFill',
+        },
+        GoldenProduct.shapedFrame => {for (final k in _shapeKeys.values) ...k},
+        _ => const {},
+      },
     );
     final width = _mm(design['widthMm'], 'design.widthMm');
     final height = _mm(design['heightMm'], 'design.heightMm');
@@ -582,6 +710,10 @@ final class _CaseReader {
           )
         : null;
 
+    final shaped = product == GoldenProduct.shapedFrame
+        ? _shapedDesign(design)
+        : null;
+
     final allowedParts = goldenPartsFor(product);
     final rawPieces = _list(
       root['expectedPieces'],
@@ -589,6 +721,7 @@ final class _CaseReader {
       nonEmpty: true,
     );
     final pieces = <GoldenCasePiece>[];
+    final shapedPieces = <GoldenShapedPiece>[];
     for (final (i, raw) in rawPieces.indexed) {
       final p = 'expectedPieces[$i]';
       final o = _object(
@@ -604,6 +737,18 @@ final class _CaseReader {
               '${allowedParts.map((e) => e.name).join('، ')}.',
         );
       }
+      if (shaped != null) {
+        shapedPieces.add(
+          GoldenShapedPiece(
+            part: part,
+            lengthMm: _mm(o['lengthMm'], '$p.lengthMm'),
+            startAngleTenths: _tenths(o['startAngle'], '$p.startAngle'),
+            endAngleTenths: _tenths(o['endAngle'], '$p.endAngle'),
+            quantity: _qty(o['quantity'], '$p.quantity'),
+          ),
+        );
+        continue;
+      }
       pieces.add(
         GoldenCasePiece(
           part: part,
@@ -618,6 +763,13 @@ final class _CaseReader {
     final glass = _panes(root['expectedGlass'], 'expectedGlass');
     if (product == GoldenProduct.rollerShutter && glass.isNotEmpty) {
       _fail('expectedGlass', 'الأباجور لا زجاج له؛ اتركها قائمة فارغة [].');
+    }
+    if (product == GoldenProduct.shapedFrame && glass.isNotEmpty) {
+      _fail(
+        'expectedGlass',
+        'زجاج الأشكال الخاصة قالب مضلّع وليس عرضاً × ارتفاعاً، ولا يُحسب بلا '
+            'خصم زجاج؛ اتركها قائمة فارغة [].',
+      );
     }
 
     var panels = <GoldenCaseGlass>[];
@@ -673,6 +825,93 @@ final class _CaseReader {
       shutter: shutter,
       expectedPanels: panels,
       expectedWindowHeightMm: windowHeight,
+      shaped: shaped,
+      expectedShapedPieces: shapedPieces,
+    );
+  }
+
+  /// An angle in degrees with at most one decimal (69.4), as tenths;
+  /// 0.1..90 degrees. More decimals are refused, never rounded.
+  int _tenths(Object? v, String path) {
+    if (v is! num) _fail(path, 'يجب أن يكون عدداً.');
+    final scaled = v * 10;
+    final t = scaled.round();
+    if (!scaled.isFinite || (scaled - t).abs() > 1e-9) {
+      _fail(
+        path,
+        'الزاوية بعُشر الدرجة على الأكثر (رقم عشري واحد)، القيمة $v.',
+      );
+    }
+    if (t < 1 || t > 900) _fail(path, 'خارج المجال 0.1..90 درجة (القيمة $v).');
+    return t;
+  }
+
+  GoldenShapedDesign _shapedDesign(Map<String, Object?> design) {
+    final shapeName = design['shape'];
+    if (shapeName is! String || !_shapeKeys.containsKey(shapeName)) {
+      _fail(
+        'design.shape',
+        'قيمة غير معروفة «$shapeName»؛ المسموح: '
+            '${_shapeKeys.keys.join('، ')}.',
+      );
+    }
+    final own = _shapeKeys[shapeName]!;
+    for (final k in design.keys) {
+      if (_shapeKeys.values.any((s) => s.contains(k)) && !own.contains(k)) {
+        _fail('design.$k', 'مفتاح لا يخص الشكل «$shapeName».');
+      }
+    }
+    CornerCut? cut(String key) {
+      if (!design.containsKey(key)) return null;
+      final o = _object(
+        design[key],
+        'design.$key',
+        required: {'horizontalMm', 'verticalMm'},
+      );
+      return CornerCut(
+        horizontalMm: _mm(o['horizontalMm'], 'design.$key.horizontalMm'),
+        verticalMm: _mm(o['verticalMm'], 'design.$key.verticalMm'),
+      );
+    }
+
+    int need(String key, {int min = 1}) {
+      if (!design.containsKey(key)) _fail('design.$key', 'حقل مطلوب مفقود.');
+      return _int(design[key], 'design.$key', min: min, max: _maxMm);
+    }
+
+    final FrameShape shape;
+    try {
+      shape = switch (shapeName) {
+        'cutCorners' => CutCornersShape(
+          topLeft: cut('topLeft'),
+          topRight: cut('topRight'),
+          bottomLeft: cut('bottomLeft'),
+          bottomRight: cut('bottomRight'),
+        ),
+        'octagon' => OctagonShape(
+          cut('corner') ?? _fail('design.corner', 'حقل مطلوب مفقود.'),
+        ),
+        'gable' => GableShape(
+          sideHeightMm: need('sideHeightMm'),
+          apexFromLeftMm: need('apexFromLeftMm'),
+        ),
+        'trapezoid' => TrapezoidShape(
+          topLeftInsetMm: need('topLeftInsetMm', min: 0),
+          topRightInsetMm: need('topRightInsetMm', min: 0),
+        ),
+        _ => TriangleShape(apexFromLeftMm: need('apexFromLeftMm', min: 0)),
+      };
+    } on ArgumentError catch (e) {
+      _fail('design', '${e.message}');
+    }
+    return GoldenShapedDesign(
+      shape: shape,
+      opening: _enum(OpeningMode.values, design['opening'], 'design.opening'),
+      lengthRounding: _enum(
+        MillimetrePolicy.values,
+        design['lengthRounding'],
+        'design.lengthRounding',
+      ),
     );
   }
 
@@ -779,6 +1018,34 @@ final class GoldenPieceDiff {
       : actualLengthMm! - expectedLengthMm!;
 }
 
+/// One row of the special-shape piece comparison (product `shapedFrame`):
+/// like [GoldenPieceDiff], but the angles are tenths of a degree and
+/// ORDERED (a mirror twin is a different piece).
+final class GoldenShapedPieceDiff {
+  const GoldenShapedPieceDiff({
+    required this.part,
+    required this.kind,
+    required this.quantity,
+    required this.expectedLengthMm,
+    required this.actualLengthMm,
+    required this.expectedAnglesTenths,
+    required this.actualAnglesTenths,
+  });
+
+  final GoldenPart part;
+  final PieceDiffKind kind;
+  final int quantity;
+  final int? expectedLengthMm;
+  final int? actualLengthMm;
+  final (int, int)? expectedAnglesTenths;
+  final (int, int)? actualAnglesTenths;
+
+  /// Engine minus expected, in mm; null for missing/extra rows.
+  int? get differenceMm => expectedLengthMm == null || actualLengthMm == null
+      ? null
+      : actualLengthMm! - expectedLengthMm!;
+}
+
 enum GlassDiffKind { same, size, missing, extra }
 
 /// One row of the glass (or door panel) comparison, covering [quantity]
@@ -820,9 +1087,13 @@ final class GoldenCaseReport {
     List<GoldenGlassDiff> panels = const [],
     this.expectedWindowHeightMm,
     this.actualWindowHeightMm,
+    List<GoldenShapedPieceDiff> shapedPieces = const [],
+    List<String> notesAr = const [],
   }) : pieces = List.unmodifiable(pieces),
        glass = List.unmodifiable(glass),
-       panels = List.unmodifiable(panels);
+       panels = List.unmodifiable(panels),
+       shapedPieces = List.unmodifiable(shapedPieces),
+       notesAr = List.unmodifiable(notesAr);
 
   final GoldenCase goldenCase;
   final GoldenStatus status;
@@ -839,7 +1110,17 @@ final class GoldenCaseReport {
   final int? expectedWindowHeightMm;
   final int? actualWindowHeightMm;
 
+  /// Special-shape pieces (product `shapedFrame`); empty otherwise.
+  final List<GoldenShapedPieceDiff> shapedPieces;
+
+  /// Notes that hold even on a match (Arabic): rounded lengths, what is not
+  /// calculated. Special shapes only, for now.
+  final List<String> notesAr;
+
   bool get matched => status == GoldenStatus.match;
+
+  Iterable<GoldenShapedPieceDiff> get shapedPieceProblems =>
+      shapedPieces.where((d) => d.kind != PieceDiffKind.same);
 
   Iterable<GoldenPieceDiff> get pieceProblems =>
       pieces.where((d) => d.kind != PieceDiffKind.same);
@@ -884,6 +1165,24 @@ final class GoldenCaseReport {
               '، الفرق ${_signed(d.differenceMm!)} مم × ${d.quantity}',
       });
     }
+    for (final d in shapedPieceProblems) {
+      final role = goldenPartLabelAr(d.part);
+      String ang((int, int)? a) =>
+          a == null ? '' : ' (${tenthsLabel(a.$1)}°/${tenthsLabel(a.$2)}°)';
+      b.writeln(switch (d.kind) {
+        PieceDiffKind.missing =>
+          '  قطعة ناقصة: $role ${d.expectedLengthMm} مم'
+              '${ang(d.expectedAnglesTenths)} × ${d.quantity} — المحرك لا ينتجها',
+        PieceDiffKind.extra =>
+          '  قطعة زائدة: $role ${d.actualLengthMm} مم'
+              '${ang(d.actualAnglesTenths)} × ${d.quantity} — ليست في الحالة',
+        _ =>
+          '  فرق: $role متوقع ${d.expectedLengthMm} مم'
+              '${ang(d.expectedAnglesTenths)}، المحرك ${d.actualLengthMm} مم'
+              '${ang(d.actualAnglesTenths)}، الفرق ${_signed(d.differenceMm!)} '
+              'مم × ${d.quantity}',
+      });
+    }
     for (final (what, diffs) in [
       ('زجاج', glassProblems),
       ('حشوة', panelProblems),
@@ -914,6 +1213,9 @@ final class GoldenCaseReport {
                   'المحرك ${a ?? '—'}',
       );
     }
+    for (final note in notesAr) {
+      b.writeln('  ملاحظة: $note');
+    }
     return b.toString();
   }
 }
@@ -929,6 +1231,8 @@ typedef GoldenSlidingSystemResolver =
     SlidingSystemDefinition? Function(String id, String version);
 typedef GoldenShutterSystemResolver =
     ShutterSystemDefinition? Function(String id, String version);
+typedef GoldenShapedSystemResolver =
+    ShapedFrameSystemDefinition? Function(String id, String version);
 
 /// Systems the engine ships with (experimental only).
 SystemDefinition? builtInGoldenSystem(String id, String version) {
@@ -955,6 +1259,17 @@ SlidingSystemDefinition? builtInGoldenSlidingSystem(String id, String version) {
 /// Roller-shutter systems the engine ships with (experimental only).
 ShutterSystemDefinition? builtInGoldenShutterSystem(String id, String version) {
   for (final s in [experimentalShutter195]) {
+    if (s.reference.id == id && s.reference.version == version) return s;
+  }
+  return null;
+}
+
+/// Special-shape rule sets the engine ships with (experimental only).
+ShapedFrameSystemDefinition? builtInGoldenShapedSystem(
+  String id,
+  String version,
+) {
+  for (final s in [experimentalShapedFrame]) {
     if (s.reference.id == id && s.reference.version == version) return s;
   }
   return null;
@@ -1016,6 +1331,7 @@ GoldenCaseReport compareGoldenCase(
   GoldenDoorSystemResolver resolveDoorSystem = builtInGoldenDoorSystem,
   GoldenSlidingSystemResolver resolveSlidingSystem = builtInGoldenSlidingSystem,
   GoldenShutterSystemResolver resolveShutterSystem = builtInGoldenShutterSystem,
+  GoldenShapedSystemResolver resolveShapedSystem = builtInGoldenShapedSystem,
 }) {
   GoldenCaseReport unsupported(String why) => GoldenCaseReport._(
     goldenCase: goldenCase,
@@ -1153,6 +1469,23 @@ GoldenCaseReport compareGoldenCase(
           panels: const [],
           windowHeightMm: calc.windowHeightBelowMm,
         );
+      case GoldenProduct.shapedFrame:
+        final system = resolveShapedSystem(c.systemId, c.systemVersion);
+        if (system == null) return unsupported(unknown());
+        final s = c.shaped!;
+        final calc = calculateShapedFrame(
+          ShapedFrameDesign(
+            widthMm: c.widthMm,
+            heightMm: c.heightMm,
+            shape: s.shape,
+            quantity: 1,
+            opening: s.opening,
+            lengthRounding: s.lengthRounding,
+            system: system.reference,
+          ),
+          system,
+        );
+        return _shapedReport(c, calc);
     }
   } on EngineRejection catch (e) {
     final why = switch (e.reason) {
@@ -1194,6 +1527,119 @@ GoldenCaseReport compareGoldenCase(
     expectedWindowHeightMm: c.expectedWindowHeightMm,
     actualWindowHeightMm: engine.windowHeightMm,
   );
+}
+
+/// Compares a `shapedFrame` case with [calc]: pieces by part, whole-mm
+/// length and ORDERED tenth-degree angles. Adds notes for every rounded
+/// length and for what is not calculated (weld allowance, glass).
+GoldenCaseReport _shapedReport(GoldenCase c, ShapedFrameCalculation calc) {
+  final expected = [
+    for (final p in c.expectedShapedPieces)
+      for (var i = 0; i < p.quantity; i++)
+        (p.part, p.lengthMm, (p.startAngleTenths, p.endAngleTenths)),
+  ];
+  final actual = [
+    for (final p in calc.pieces)
+      for (var i = 0; i < p.quantityPerFrame; i++)
+        (
+          GoldenPart.frame,
+          p.cutLengthMm,
+          (p.startAngle.tenths, p.endAngle.tenths),
+        ),
+  ];
+  final diffs = <GoldenShapedPieceDiff>[
+    for (final part in GoldenPart.values)
+      for (final MapEntry(key: (ex, ac), value: n) in _pair(
+        [
+          for (final u in expected)
+            if (u.$1 == part) (u.$2, u.$3),
+        ],
+        [
+          for (final u in actual)
+            if (u.$1 == part) (u.$2, u.$3),
+        ],
+      ).entries)
+        GoldenShapedPieceDiff(
+          part: part,
+          quantity: n,
+          expectedLengthMm: ex?.$1,
+          actualLengthMm: ac?.$1,
+          expectedAnglesTenths: ex?.$2,
+          actualAnglesTenths: ac?.$2,
+          kind: switch ((ex, ac)) {
+            (null, _) => PieceDiffKind.extra,
+            (_, null) => PieceDiffKind.missing,
+            (final x?, final y?) when x == y => PieceDiffKind.same,
+            (final x?, final y?) when x.$2 == y.$2 => PieceDiffKind.length,
+            (final x?, final y?) when x.$1 == y.$1 => PieceDiffKind.angle,
+            _ => PieceDiffKind.lengthAndAngle,
+          },
+        ),
+  ];
+  final policy = millimetrePolicyLabelAr(calc.design.lengthRounding);
+  final notes = <String>[
+    for (final p in calc.pieces)
+      if (p.isLengthRounded)
+        'طول مقرّب: ${p.positionsLabelAr} ${p.cutLengthMm} مم '
+            '(الدقيق √${p.outerEdgeLength.squaredMm2} ≈ '
+            '${p.outerEdgeLength.exactLabel} مم، التقريب: $policy) '
+            '× ${p.quantityPerFrame}',
+    if (calc.notCalculated.contains(ShapedNotCalculated.weldAllowance))
+      'الأطوال على الحافة الخارجية بلا سماحية لحام (غير معروفة للنظام).',
+    'الزوايا بعُشر الدرجة ومرتّبة: البداية هي الطرف الأيسر والقطعة على '
+        'حافتها الخارجية ووجهها الخارجي نحوك.',
+    'الزجاج المشكّل: غير محسوب (لا يوجد خصم زجاج للأشكال الخاصة).',
+  ];
+  final ok = diffs.every((d) => d.kind == PieceDiffKind.same);
+  return GoldenCaseReport._(
+    goldenCase: c,
+    status: ok ? GoldenStatus.match : GoldenStatus.mismatch,
+    unsupportedReasonAr: null,
+    pieces: const [],
+    glass: const [],
+    shapedPieces: diffs,
+    notesAr: notes,
+  );
+}
+
+/// Pairs expected with actual units: exact matches first, then the rest
+/// longest-with-longest (units sort by their natural order, descending).
+/// Returns each (expected, actual) row with its count, first-seen order.
+Map<(_Unit?, _Unit?), int> _pair(List<_Unit> expected, List<_Unit> actual) {
+  int order(_Unit x, _Unit y) {
+    final l = y.$1.compareTo(x.$1);
+    if (l != 0) return l;
+    final s = x.$2.$1.compareTo(y.$2.$1);
+    return s != 0 ? s : x.$2.$2.compareTo(y.$2.$2);
+  }
+
+  final e = [...expected]..sort(order);
+  final restA = [...actual]..sort(order);
+  final rows = <(_Unit?, _Unit?)>[];
+  final restE = <_Unit>[];
+  for (final u in e) {
+    final i = restA.indexOf(u);
+    if (i >= 0) {
+      rows.add((u, restA.removeAt(i)));
+    } else {
+      restE.add(u);
+    }
+  }
+  final paired = restE.length < restA.length ? restE.length : restA.length;
+  for (var i = 0; i < paired; i++) {
+    rows.add((restE[i], restA[i]));
+  }
+  for (final u in restE.skip(paired)) {
+    rows.add((u, null));
+  }
+  for (final u in restA.skip(paired)) {
+    rows.add((null, u));
+  }
+  final counts = <(_Unit?, _Unit?), int>{};
+  for (final r in rows) {
+    counts.update(r, (v) => v + 1, ifAbsent: () => 1);
+  }
+  return counts;
 }
 
 /// Angles are compared as an unordered pair (a 45°/90° piece is the same

@@ -1,0 +1,31 @@
+{
+  "format": "pvc-diamond-golden-case",
+  "formatVersion": 1,
+  "id": "shaped.exp.gable1200x1500",
+  "product": "shapedFrame",
+  "system": { "id": "shaped-frame-experimental", "version": "0.1.0-plan" },
+  "source": {
+    "kind": "referenceDocument",
+    "name": "خطة تطبيق ورش PVC، القسم 6.5 (مثال الجملون كما نقله المالك في المهمة W2.3)",
+    "page": null
+  },
+  "evidence": "experimental",
+  "design": {
+    "widthMm": 1200,
+    "heightMm": 1500,
+    "shape": "gable",
+    "sideHeightMm": 1250,
+    "apexFromLeftMm": 600,
+    "opening": "fixed",
+    "lengthRounding": "exact"
+  },
+  "expectedPieces": [
+    { "role": "frame", "lengthMm": 1250, "startAngle": 45, "endAngle": 56.3, "quantity": 1 },
+    { "role": "frame", "lengthMm": 1250, "startAngle": 56.3, "endAngle": 45, "quantity": 1 },
+    { "role": "frame", "lengthMm": 1200, "startAngle": 45, "endAngle": 45, "quantity": 1 },
+    { "role": "frame", "lengthMm": 650, "startAngle": 56.3, "endAngle": 67.4, "quantity": 1 },
+    { "role": "frame", "lengthMm": 650, "startAngle": 67.4, "endAngle": 56.3, "quantity": 1 }
+  ],
+  "expectedGlass": [],
+  "note": "تجريبي. ارتفاع الميل h = 250 ونصف العرض w = 600 والنتائج من مثال المرجع (القسم 6.5): θ = 22.6°، الزاوية 56.3° بين العمودي والمائل و67.4° عند القمة، والضلع المائل √(250² + 600²) = 650 مم بالضبط، فسياسة التقريب exact (لا تقريب). العرض 1200 = 2 × 600 من المثال، وارتفاع الجانب 1250 والكلي 1500 اخترناهما لأن المثال لا يذكرهما. الحلق السفلي 1200 بزاويتي 45°. الطول على الحافة الخارجية بلا سماحية لحام. الجانبان صورة معكوسة أحدهما للآخر (45/56.3 و56.3/45)، وكذلك المائلان."
+}

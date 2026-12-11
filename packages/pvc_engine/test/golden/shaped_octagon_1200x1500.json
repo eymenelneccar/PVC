@@ -1,0 +1,29 @@
+{
+  "format": "pvc-diamond-golden-case",
+  "formatVersion": 1,
+  "id": "shaped.exp.octagon1200x1500",
+  "product": "shapedFrame",
+  "system": { "id": "shaped-frame-experimental", "version": "0.1.0-plan" },
+  "source": {
+    "kind": "referenceDocument",
+    "name": "خطة تطبيق ورش PVC، القسم 6.5 (مثال المثمّن كما نقله المالك في المهمة W2.3)",
+    "page": null
+  },
+  "evidence": "experimental",
+  "design": {
+    "widthMm": 1200,
+    "heightMm": 1500,
+    "shape": "octagon",
+    "corner": { "horizontalMm": 350, "verticalMm": 400 },
+    "opening": "fixed",
+    "lengthRounding": "roundHalfAwayFromZero"
+  },
+  "expectedPieces": [
+    { "role": "frame", "lengthMm": 700, "startAngle": 69.4, "endAngle": 69.4, "quantity": 2 },
+    { "role": "frame", "lengthMm": 532, "startAngle": 65.6, "endAngle": 69.4, "quantity": 2 },
+    { "role": "frame", "lengthMm": 532, "startAngle": 69.4, "endAngle": 65.6, "quantity": 2 },
+    { "role": "frame", "lengthMm": 500, "startAngle": 65.6, "endAngle": 65.6, "quantity": 2 }
+  ],
+  "expectedGlass": [],
+  "note": "تجريبي. قطع الركن h = 400 وw = 350 والنتائج من مثال المرجع (القسم 6.5): θ = 48.8°، الزاوية 69.4° بين العمودي والمائل و65.6° بين الأفقي والمائل، والضلع المائل √(400² + 350²) = 531.5 مم، يُقص 532 بالتقريب لأقرب مليمتر. المقاس الخارجي 1200 × 1500 اخترناه لأن المثال لا يذكره: الأفقيان 1200 − 2×350 = 500، والعموديان 1500 − 2×400 = 700. الطول على الحافة الخارجية بلا سماحية لحام. الزاويتان مرتبتان: البداية هي الطرف الأيسر والقطعة على حافتها الخارجية ووجهها الخارجي نحوك، فالمائلان العلوي الأيمن والسفلي الأيسر (69.4/65.6) هما القطعة نفسها، والآخران صورتهما المعكوسة."
+}

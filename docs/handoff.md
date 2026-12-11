@@ -3210,3 +3210,138 @@ existing calculation function unchanged.
   the built-in tool reports doors «غير مدعوم»; doors are tested with a
   test-only system through `resolveDoorSystem`.
 - Not run on Windows; no other agent's review.
+
+## Claude — CLAUDE-014 special shapes (plan W2.3) — 2026-12-11
+Branch `claude/special-shapes` from `origin/main` (4ea2c34), worked in a
+cloud clone, not on the owner's Windows machine. Pushed to the branch only;
+NOT merged into main. apps/pvc_diamond untouched. models.dart and every
+existing calculation function unchanged.
+
+### What main held at the start
+- `4ea2c34` (CLAUDE-013 roller-shutter engine, W2.1). Baseline before any
+  change: `00:01 +319: All tests passed!`; golden tool 6/6 matched.
+- The reference PDF («خطة تطبيق ورش PVC») is NOT in the repository. The
+  §6.5 formulas and the two examples are taken from the owner's task text as
+  written. The examples give only h and w of the slant, so the outer sizes of
+  both golden cases (1200 × 1500, gable side 1250) were chosen by me.
+
+### What it does
+- `lib/src/shapes.dart` (new, exported):
+  - `TenthDegreeAngle`: an angle in whole tenths of a degree, with the exact
+    value kept (`exactDegrees`) and `isRounded`. Shapes only; `SourcedAngle`
+    and `CutPiece` are untouched.
+  - `ShapedLength`: exact length as √(integer mm²) plus whole mm by an
+    explicit `MillimetrePolicy` (from formula.dart), decided with integer
+    square roots (no floating-point tie). `exact` refuses a length that is
+    not whole.
+  - `FrameShape` (sealed): `CutCornersShape` (any of the four corners, each
+    `CornerCut(horizontalMm, verticalMm)`), `OctagonShape`, `GableShape`
+    (centred or offset apex), `TrapezoidShape`, `TriangleShape`.
+  - `ShapedFrameDesign` builds an integer counter-clockwise outline and
+    validates it: sizes and cuts 1..10000, no zero side, strictly convex
+    (collinear or concave → `unsupportedGeometry`), turning = 360°, bounding
+    box = W × H, cuts not larger than the size (`tooSmall`), odd width with a
+    centred gable refused (the apex would be at half a millimetre).
+  - `ShapedFrameSystemDefinition` and `experimentalShapedFrame`
+    (`shaped-frame-experimental@0.1.0-plan`, experimental): geometry and
+    corner join from the reference (§6.5); length reference, angle rounding
+    and the 1 mm minimum side are assumptions; no weld allowance. An approved
+    system with unverified values is refused, as for the other systems.
+  - `calculateShapedFrame`: per side the outer-edge length, the two cut
+    angles (half the interior angle at each end), an Arabic position label
+    (e.g. «حلق علوي مائل يسار») and the hand; pieces grouped by length and
+    ORDERED angles and sorted longest first; interior angles, outer area and
+    perimeter; weld allowance, reinforcement and sashes listed as not
+    calculated. Any opening other than fixed → `unsupportedGeometry`
+    «الضلفات داخل الأشكال الخاصة غير مدعومة بعد…».
+  - `shapedFrameCutOrder`: cut steps grouped by saw setting, sorted by angle
+    (#65), longest piece first inside a step.
+  - `shapedGlassTemplate(calc, deductionPerSide: SourcedMm?)`: the outline
+    inset by the given deduction (offset of every side, exact intersection);
+    real area, perimeter and bounding rectangle (#79). With null it returns
+    «غير محسوب: لم يُعطَ خصم الزجاج عن الحلق للأشكال الخاصة.» and no
+    number. A deduction too large for the shape → `tooSmall`.
+- `lib/src/golden_cases.dart` (additive): product `shapedFrame`,
+  `GoldenShapedDesign`, `GoldenShapedPiece` (tenth-degree ordered angles),
+  JSON read/write, comparison with the built-in shaped system, and report
+  notes («ملاحظة:») for every rounded length with its exact value and policy,
+  for the missing weld allowance, the angle convention and the glass not
+  calculated. Format version stays 1; existing products unchanged.
+- `test/golden/shaped_octagon_1200x1500.json`, `shaped_gable_1200x1500.json`:
+  experimental, source §6.5.
+- `test/shapes_test.dart` (29 tests) and `test/golden_shapes_test.dart`
+  (16 tests). One existing assertion in `test/golden_cases_test.dart` was
+  updated: the sample-case summary is now 8 cases (was 6) and lists the two
+  new files (CLAUDE-013 made the same kind of change).
+- `docs/golden-cases.md`: new section for `shapedFrame`; `docs/tasks/CLAUDE-014.md`.
+
+### Reference numbers reproduced
+- Octagon h = 400, w = 350: θ 48.8°, cuts 69.4° (vertical/slant) and 65.6°
+  (horizontal/slant), slant √282500 = 531.51 mm → 532 with
+  `roundHalfAwayFromZero`; interior sum 1080°.
+- Gable h = 250, w = 600: θ 22.6°, 56.3° at the side, 67.4° at the apex,
+  slant exactly 650 (policy `exact`); interior sum 540°.
+
+### Checks (packages/pvc_engine, Dart 3.12.2 from Flutter 3.44.8)
+```
+$ dart format --set-exit-if-changed lib test bin
+Formatted 47 files (0 changed) in 0.32 seconds.
+exit 0
+$ dart analyze
+Analyzing pvc_engine...
+No issues found!
+exit 0
+$ dart test
+00:02 +364: All tests passed!
+exit 0
+$ dart run bin/golden.dart test/golden
+atlantik750.exp.middle-sash1700x1450: مطابقة (تجريبي، atlantik-750-experimental@0.1.0-pdf)
+atlantik750.exp.tilt600x600: مطابقة (تجريبي، atlantik-750-experimental@0.1.0-pdf)
+atlantik750.exp.two-sashes1500x1500: مطابقة (تجريبي، atlantik-750-experimental@0.1.0-pdf)
+perge.exp.two-sashes1500x1200: مطابقة (تجريبي، perge-sliding-experimental@0.1.0-pdf)
+shaped.exp.gable1200x1500: مطابقة (تجريبي، shaped-frame-experimental@0.1.0-plan)
+  ملاحظة: الأطوال على الحافة الخارجية بلا سماحية لحام (غير معروفة للنظام).
+  ملاحظة: الزوايا بعُشر الدرجة ومرتّبة: البداية هي الطرف الأيسر والقطعة على حافتها الخارجية ووجهها الخارجي نحوك.
+  ملاحظة: الزجاج المشكّل: غير محسوب (لا يوجد خصم زجاج للأشكال الخاصة).
+shaped.exp.octagon1200x1500: مطابقة (تجريبي، shaped-frame-experimental@0.1.0-plan)
+  ملاحظة: طول مقرّب: حلق سفلي مائل يمين، حلق علوي مائل يسار 532 مم (الدقيق √282500 ≈ 531.51 مم، التقريب: لأقرب مليمتر (النصف للأعلى)) × 2
+  ملاحظة: طول مقرّب: حلق سفلي مائل يسار، حلق علوي مائل يمين 532 مم (الدقيق √282500 ≈ 531.51 مم، التقريب: لأقرب مليمتر (النصف للأعلى)) × 2
+  ملاحظة: الأطوال على الحافة الخارجية بلا سماحية لحام (غير معروفة للنظام).
+  ملاحظة: الزوايا بعُشر الدرجة ومرتّبة: البداية هي الطرف الأيسر والقطعة على حافتها الخارجية ووجهها الخارجي نحوك.
+  ملاحظة: الزجاج المشكّل: غير محسوب (لا يوجد خصم زجاج للأشكال الخاصة).
+shutter195.exp.external1000x1400: مطابقة (تجريبي، shutter-195-experimental@0.1.0-pdf)
+shutter195.exp.integrated1270x1305: مطابقة (تجريبي، shutter-195-experimental@0.1.0-pdf)
+الملخص: عدد الحالات 8 — طابقت 8، اختلفت 0، غير مدعومة 0، غير صالحة 0.
+```
+exit 0. 364 = 319 existing + 29 + 16 new; none of the 319 broke.
+
+### Assumptions
+- Length = the OUTER edge of the frame (stated in the system as an
+  assumption), with no weld allowance; the cut length adds 2 × allowance only
+  when a system gives one.
+- Every corner is a mitre on the bisector: each cut is half the interior
+  angle. This reproduces all §6.5 formulas.
+- Angles are rounded once, half away from zero, to 0.1° from the exact
+  value; the exact value is kept.
+- Lengths: the design must name a `MillimetrePolicy`; there is no default.
+  The exact value is kept as √(integer); the report names every rounded
+  length.
+- The drawing is the outside view, origin bottom left. Ordered angles: lay
+  the piece on its outer edge, outer face toward you; start = left end. The
+  same ordered pair is the same piece; a reversed pair is its mirror twin.
+- Minimum side 1 mm; a workshop minimum must replace it.
+
+### Contract proposal (not done)
+`CutRequest`/`CutPiece` and the golden `expectedPieces` angles are whole
+degrees. Shaped pieces therefore cannot feed the existing cutting optimiser
+yet. Proposal: an optional `angleTenths` beside the integer angle (or a
+shared tenth-degree type) in a later reviewed change. Until then
+`shapedFrameCutOrder` gives the cut order for shapes only.
+
+### Not done
+- Part 2 (arc over a rectangle, full circle, bent profile): not started.
+- Sashes inside shapes: rejected, not calculated.
+- No glass deduction value for shapes; the template stays «غير محسوب» until a
+  sourced deduction is passed in.
+- No app drawing, 1:1 printed template or pricing (W2.4, app side).
+- Not run on Windows; no other agent's review.
