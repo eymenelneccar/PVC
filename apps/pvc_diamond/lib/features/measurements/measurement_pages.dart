@@ -2,6 +2,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:image_picker/image_picker.dart';
 import 'package:printing/printing.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
@@ -29,44 +31,79 @@ typedef SharePdf = Future<void> Function(Uint8List pdf, String fileName);
 Future<void> sharePdfWithSystem(Uint8List pdf, String fileName) =>
     Printing.sharePdf(bytes: pdf, filename: fileName);
 
-/// Without an image-picker package the app cannot open the camera; this asks
-/// for the path of a photo file already on the device (e.g. on Windows).
-Future<File?> pickPhotoByPath(BuildContext context) async {
-  final path = TextEditingController();
-  final chosen = await showDialog<String>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('إرفاق صورة'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
+/// Opens the camera or the gallery and returns the chosen image's path
+/// (`null` when the owner cancels). Replaceable in tests.
+typedef PickImage = Future<String?> Function(ImageSource source);
+
+/// `image_picker`, resized so a photo stays well under the 2 MB limit.
+Future<String?> pickImageWithPlugin(ImageSource source) async {
+  final x = await ImagePicker().pickImage(
+    source: source,
+    maxWidth: 2000,
+    maxHeight: 2000,
+    imageQuality: 80,
+  );
+  return x?.path;
+}
+
+/// The camera exists on Android/iOS; Windows and other desktops only pick
+/// a file.
+bool cameraSupported() => ImagePicker().supportsImageSource(ImageSource.camera);
+
+/// Builds the photo picker for a measurement line: «التقاط صورة» or «من
+/// المعرض» where there is a camera, a file dialog straight away on a
+/// desktop. Refusals and plugin errors become a [FormatException] with an
+/// Arabic reason, shown under the line.
+PickPhoto photoPicker({
+  PickImage pick = pickImageWithPlugin,
+  bool Function() camera = cameraSupported,
+}) => (context) async {
+  var source = ImageSource.gallery;
+  if (camera()) {
+    final chosen = await showDialog<ImageSource>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('إرفاق صورة'),
         children: [
-          const Text(
-            'التقاط صورة بالكاميرا غير متاح بعد في هذه النسخة. '
-            'أدخل مسار ملف صورة موجود على الجهاز (JPG أو PNG، حتى 2 ميغابايت).',
+          SimpleDialogOption(
+            key: const ValueKey('photo-camera'),
+            onPressed: () => Navigator.pop(context, ImageSource.camera),
+            child: const ListTile(
+              leading: Icon(Icons.photo_camera_outlined),
+              title: Text('التقاط صورة بالكاميرا'),
+            ),
           ),
-          TextField(
-            key: const ValueKey('photo-path'),
-            controller: path,
-            textDirection: TextDirection.ltr,
-            decoration: const InputDecoration(labelText: 'مسار الملف'),
+          SimpleDialogOption(
+            key: const ValueKey('photo-gallery'),
+            onPressed: () => Navigator.pop(context, ImageSource.gallery),
+            child: const ListTile(
+              leading: Icon(Icons.photo_library_outlined),
+              title: Text('اختيار من المعرض'),
+            ),
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          key: const ValueKey('attach-photo'),
-          onPressed: () => Navigator.pop(context, path.text.trim()),
-          child: const Text('إرفاق'),
-        ),
-      ],
-    ),
-  );
-  return chosen == null || chosen.isEmpty ? null : File(chosen);
-}
+    );
+    if (chosen == null) return null;
+    source = chosen;
+  }
+  try {
+    final path = await pick(source);
+    return path == null ? null : File(path);
+  } on PlatformException catch (e) {
+    throw FormatException(switch (e.code) {
+      'camera_access_denied' =>
+        'لم يُسمح للتطبيق باستعمال الكاميرا. اسمح بها من إعدادات الجهاز.',
+      'photo_access_denied' =>
+        'لم يُسمح للتطبيق بفتح الصور. اسمح بها من إعدادات الجهاز.',
+      _ => 'تعذّر فتح الكاميرا أو الصور (${e.message ?? e.code}).',
+    });
+  }
+};
+
+/// The default picker of the measurement screens.
+Future<File?> pickMeasurementPhoto(BuildContext context) =>
+    photoPicker()(context);
 
 String _size(int w, int h, LengthUnit unit) =>
     '${formatLength(w, unit)} × ${formatLength(h, unit)} ${unit.label}';
@@ -83,7 +120,7 @@ String lineSizes(MeasurementLine l, LengthUnit unit) =>
 class MeasurementsPage extends StatefulWidget {
   const MeasurementsPage({
     required this.storage,
-    this.pickPhoto = pickPhotoByPath,
+    this.pickPhoto = pickMeasurementPhoto,
     this.share = sharePdfWithSystem,
     super.key,
   });
@@ -173,7 +210,7 @@ class MeasurementSheetPage extends StatefulWidget {
   const MeasurementSheetPage({
     required this.storage,
     this.sheetId,
-    this.pickPhoto = pickPhotoByPath,
+    this.pickPhoto = pickMeasurementPhoto,
     this.share = sharePdfWithSystem,
     super.key,
   });
@@ -1049,9 +1086,9 @@ class _MeasurementLineDialogState extends State<MeasurementLineDialog> {
   );
 
   Future<void> addPhoto() async {
-    final file = await widget.pickPhoto(context);
-    if (file == null || !mounted) return;
     try {
+      final file = await widget.pickPhoto(context);
+      if (file == null || !mounted) return;
       final name = await widget.storage.backups.measurements.addPhoto(file);
       if (photos.contains(name)) return;
       setState(() {
