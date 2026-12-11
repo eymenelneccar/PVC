@@ -3,8 +3,10 @@ import '../owner/owner_pin.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
 import '../../data/database.dart';
+import '../../data/material_catalogue.dart';
 import '../../data/stock_repository.dart';
 import '../finance/finance_widgets.dart';
+import 'material_picker.dart';
 
 enum StockFilter { all, below, negative }
 
@@ -80,7 +82,42 @@ class _StockPageState extends State<StockPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('المخزن')),
+      appBar: AppBar(
+        title: const Text('المخزن'),
+        actions: [
+          PopupMenuButton<String>(
+            key: const ValueKey('stock-menu'),
+            tooltip: 'جرد أو حد أدنى أو فواتير',
+            onSelected: (v) async {
+              if (v == 'take' && !await requireOwner(context, widget.db)) {
+                return;
+              }
+              if (!context.mounted) return;
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (_) => PickedItemDialog(
+                  db: widget.db,
+                  repo: repo,
+                  stocktake: v == 'take',
+                ),
+              );
+              if (ok == true) await load();
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                key: ValueKey('stocktake-new'),
+                value: 'take',
+                child: Text('جرد مادة'),
+              ),
+              PopupMenuItem(
+                key: ValueKey('minimum-new'),
+                value: 'min',
+                child: Text('حد أدنى لمادة'),
+              ),
+            ],
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         key: const ValueKey('new-purchase'),
         onPressed: () => open(PurchaseInvoicePage(db: widget.db)),
@@ -438,6 +475,155 @@ class _MinimumDialogState extends MoneyFormState<MinimumDialog> {
   ]);
 }
 
+/// «جرد مادة» / «حد أدنى لمادة» from the stock page: the material is
+/// picked from the catalogue (or typed), so an item that has no movement yet
+/// can be counted or given a minimum (AGENT-016 part 1).
+class PickedItemDialog extends StatefulWidget {
+  const PickedItemDialog({
+    required this.db,
+    required this.repo,
+    required this.stocktake,
+    super.key,
+  });
+  final AppDatabase db;
+  final StockRepository repo;
+
+  /// True: stocktake; false: minimum.
+  final bool stocktake;
+  @override
+  State<PickedItemDialog> createState() => _PickedItemDialogState();
+}
+
+class _PickedItemDialogState extends MoneyFormState<PickedItemDialog> {
+  List<MaterialChoice>? choices;
+  UsageUnit? unit;
+
+  /// Unit fixed by existing movements of the typed key.
+  Map<StockKey, UsageUnit> fixed = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    c('item-code').addListener(() {
+      if (mounted) setState(() {});
+    });
+    load();
+  }
+
+  Future<void> load() async {
+    final c = await materialChoices(widget.db);
+    final ledger = await widget.repo.ledger();
+    if (mounted) {
+      setState(() {
+        choices = c;
+        fixed = {for (final b in ledger.balances()) b.key: b.unit};
+      });
+    }
+  }
+
+  StockKey? get typedKey {
+    final code = c('item-code').text.trim();
+    if (code.isEmpty || code.length > 200) return null;
+    final colour = c('item-colour').text.trim();
+    if (colour.length > 100) return null;
+    return StockKey(code, colour);
+  }
+
+  /// The catalogue's unit for the typed code (and colour).
+  UsageUnit? suggested(StockKey? key) {
+    if (key == null) return null;
+    final list = choices ?? const <MaterialChoice>[];
+    return (list.where((m) => m.key == key).firstOrNull ??
+            list
+                .where((m) => m.code == key.materialCode && m.colour.isEmpty)
+                .firstOrNull)
+        ?.unit;
+  }
+
+  @override
+  Future<void> save() async {
+    final key = typedKey;
+    if (key == null) throw const FormatException('أدخل كود المادة.');
+    final u = fixed[key] ?? unit ?? suggested(key);
+    if (u == null) throw const FormatException('اختر وحدة الاستعمال.');
+    final known = choices ?? await materialChoices(widget.db);
+    if (!isKnownMaterial(known, key.materialCode)) {
+      if (!mounted) return;
+      if (!await confirmUnknownMaterials(context, [key.materialCode])) {
+        throw const FormatException('لم يُحفظ شيء.');
+      }
+    }
+    final text = c('item-value').text.trim();
+    if (widget.stocktake) {
+      await widget.repo.stocktake(
+        key,
+        u,
+        quantityInput(text, u, 'العدد الفعلي'),
+      );
+    } else {
+      await widget.repo.setMinimum(
+        key,
+        u,
+        text.isEmpty ? null : quantityInput(text, u, 'الحد الأدنى'),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final key = typedKey;
+    final locked = key == null ? null : fixed[key];
+    final shownUnit = locked ?? unit ?? suggested(key);
+    return dialog(
+      widget.stocktake ? 'جرد مادة' : 'حد أدنى لمادة',
+      'save-picked-item',
+      [
+        MaterialCodeField(
+          fieldKey: 'item-code',
+          controller: c('item-code'),
+          choices: choices,
+          label: 'كود المادة',
+          onPicked: (m) => setState(() {
+            c('item-colour').text = m.colour;
+            unit = m.unit ?? unit;
+          }),
+        ),
+        TextField(
+          key: const ValueKey('item-colour'),
+          controller: c('item-colour'),
+          decoration: const InputDecoration(labelText: 'اللون (اختياري)'),
+          onChanged: (_) => setState(() {}),
+        ),
+        DropdownButtonFormField<UsageUnit>(
+          key: ValueKey('item-unit-${shownUnit?.name}-${locked != null}'),
+          initialValue: shownUnit,
+          decoration: InputDecoration(
+            labelText: 'وحدة الاستعمال',
+            helperText: locked == null
+                ? null
+                : 'محددة بحركات المخزن السابقة لهذه المادة',
+          ),
+          items: [
+            for (final u in UsageUnit.values)
+              DropdownMenuItem(value: u, child: Text(u.labelAr)),
+          ],
+          onChanged: locked != null ? null : (v) => setState(() => unit = v),
+        ),
+        field(
+          'item-value',
+          widget.stocktake
+              ? 'العدد الفعلي${shownUnit == null ? '' : ' (${shownUnit.labelAr})'}'
+              : 'الحد الأدنى${shownUnit == null ? '' : ' (${shownUnit.labelAr})'}',
+          keyboard: const TextInputType.numberWithOptions(decimal: true),
+          helper: widget.stocktake
+              ? 'يُسجَّل الفرق حركة تسوية ولا يُمحى أي سجل.'
+              : 'اتركه فارغاً لإلغاء الحد',
+        ),
+      ],
+    );
+  }
+}
+
 /// «فاتورة شراء» (#88): supplier, number, date and lines in purchase units.
 class PurchaseInvoicePage extends StatefulWidget {
   const PurchaseInvoicePage({required this.db, super.key});
@@ -463,8 +649,17 @@ class _PurchaseInvoicePageState extends State<PurchaseInvoicePage> {
   final number = TextEditingController();
   final date = TextEditingController(text: dayText(DateTime.now()));
   final lines = [_Line()];
+  List<MaterialChoice>? choices;
   String? error;
   bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    materialChoices(widget.db).then((c) {
+      if (mounted) setState(() => choices = c);
+    });
+  }
 
   @override
   void dispose() {
@@ -491,6 +686,15 @@ class _PurchaseInvoicePageState extends State<PurchaseInvoicePage> {
             quantityInput(l.count.text, UsageUnit.piece, 'كمية السطر ${i + 1}'),
           ),
       ];
+      final known = choices ?? await materialChoices(widget.db);
+      final unknown = {
+        for (final l in parsed)
+          if (l.materialCode.trim().isNotEmpty &&
+              !isKnownMaterial(known, l.materialCode))
+            l.materialCode.trim(),
+      }.toList();
+      if (!mounted) return;
+      if (!await confirmUnknownMaterials(context, unknown)) return;
       await repo.purchase(
         supplier: supplier.text,
         number: number.text,
@@ -536,12 +740,14 @@ class _PurchaseInvoicePageState extends State<PurchaseInvoicePage> {
               padding: const EdgeInsets.all(8),
               child: Column(
                 children: [
-                  TextField(
-                    key: ValueKey('line-$i-material'),
+                  MaterialCodeField(
+                    fieldKey: 'line-$i-material',
                     controller: l.material,
-                    decoration: InputDecoration(
-                      labelText: 'كود المادة (سطر ${i + 1})',
-                    ),
+                    choices: choices,
+                    label: 'كود المادة (سطر ${i + 1})',
+                    onPicked: (m) {
+                      if (m.colour.isNotEmpty) l.colour.text = m.colour;
+                    },
                   ),
                   Row(
                     children: [

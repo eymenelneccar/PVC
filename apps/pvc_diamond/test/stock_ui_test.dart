@@ -37,7 +37,10 @@ void main() {
     await enter(t, 'purchase-number', 'F-101');
     await enter(t, 'line-0-material', 'X9');
     await enter(t, 'line-0-count', '3');
+    // AGENT-016: X9 is not in the catalogue, so it is warned first.
+    expect(k('line-0-material-unknown'), findsOneWidget);
     await tapK(t, 'save-purchase');
+    await tapK(t, 'unknown-continue');
     expect(
       inside('purchase-error', 'لا يوجد تحويل وحدات للمادة X9'),
       findsOneWidget,
