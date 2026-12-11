@@ -3,6 +3,8 @@
 Status: foundation in progress. This document is the shared scope, not a completion claim.
 Detailed execution roadmap with reference benchmarks, task IDs, owners and
 exit gates: docs/roadmap-world-class.md (Arabic).
+Current execution order and the SaaS commercial plan (waves W0–W8):
+docs/plan-world-class-2027.md (Arabic).
 Sources: the two user-provided PVC PDFs (2026-10-28), plus the user's decision to
 use Flutter/Dart for mobile and desktop. The PDFs' TypeScript architecture is
 superseded for the client and engine; backend choice remains open until sync work.
