@@ -168,4 +168,44 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.runAsync(db.close);
   });
+
+  testWidgets('the screen stays on while the saw is open', (t) async {
+    phone(t);
+    final db = AppDatabase(NativeDatabase.memory());
+    final job = (await t.runAsync(() => savedJob(db)))!;
+    final calls = <bool>[];
+    await t.pumpWidget(
+      app(
+        SawModePage(
+          repository: ProductionRepository(db),
+          signature: job.signature,
+          keepScreenOn: (on) async => calls.add(on),
+        ),
+      ),
+    );
+    await settle(t);
+    expect(calls, [true]);
+    await tapK(t, 'saw-cut');
+    expect(calls, [true], reason: 'cutting does not toggle it');
+    await t.pumpWidget(const SizedBox());
+    expect(calls, [true, false], reason: 'released when the saw closes');
+
+    // A platform that refuses: the saw still works.
+    await t.pumpWidget(
+      app(
+        SawModePage(
+          repository: ProductionRepository(db),
+          signature: job.signature,
+          keepScreenOn: (_) async => throw Exception('no wakelock'),
+        ),
+      ),
+    );
+    await settle(t);
+    expect(t.takeException(), isNull);
+    expect(inside('saw-progress', 'قُصّ 1 من'), findsOneWidget);
+    await tapK(t, 'saw-cut');
+    expect(inside('saw-progress', 'قُصّ 2 من'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.runAsync(db.close);
+  });
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pvc_engine/pvc_engine.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../data/production_repository.dart';
 import 'production_page.dart' show cutAngles;
@@ -13,6 +14,14 @@ List<SawPiece> sawPieces(StoredCutJob job) => [
     for (final b in p.bars)
       for (final c in b.cuts) (p, b, c),
 ];
+
+/// Keeps the screen on (`true`) or lets it sleep again (`false`).
+/// Replaceable in tests.
+typedef KeepScreenOn = Future<void> Function(bool on);
+
+/// `wakelock_plus`: Android/iOS keep the screen on while the saw screen is
+/// open; Windows keeps the display from turning off.
+Future<void> keepScreenOnWithPlugin(bool on) => WakelockPlus.toggle(enable: on);
 
 /// Opens a saved cut plan on the saw.
 Future<void> openSawMode(
@@ -32,17 +41,20 @@ Future<void> openSawMode(
 /// marks in the local database, so it works offline and a restart resumes at
 /// the first piece not cut. Shows no customer, price or money.
 ///
-/// Limit: the screen is NOT kept awake (that needs a package or native code;
-/// see the handoff). Full screen hides the system bars where the platform
-/// allows it.
+/// The screen is kept on while this page is open (wakelock_plus) and
+/// allowed to sleep again when it closes; a failure there is ignored, the
+/// device's own sleep setting then applies. Full screen hides the system
+/// bars where the platform allows it.
 class SawModePage extends StatefulWidget {
   const SawModePage({
     required this.repository,
     required this.signature,
+    this.keepScreenOn = keepScreenOnWithPlugin,
     super.key,
   });
   final ProductionRepository repository;
   final String signature;
+  final KeepScreenOn keepScreenOn;
   @override
   State<SawModePage> createState() => _SawModePageState();
 }
@@ -57,13 +69,24 @@ class _SawModePageState extends State<SawModePage> {
   void initState() {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    screenOn(true);
     load();
   }
 
   @override
   void dispose() {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    screenOn(false);
     super.dispose();
+  }
+
+  /// Best effort: the saw still works when the platform refuses.
+  Future<void> screenOn(bool on) async {
+    try {
+      await widget.keepScreenOn(on);
+    } on Object {
+      // The device's sleep setting applies; nothing to show the worker.
+    }
   }
 
   Future<void> load() async {
