@@ -1,0 +1,31 @@
+{
+  "format": "pvc-diamond-golden-case",
+  "formatVersion": 1,
+  "id": "atlantik750.exp.two-sashes1500x1500",
+  "product": "window",
+  "system": { "id": "atlantik-750-experimental", "version": "0.1.0-pdf" },
+  "source": {
+    "kind": "referenceDocument",
+    "name": "خطة-تطبيق-ورش-PVC.pdf، القسم 6.1",
+    "page": "12"
+  },
+  "evidence": "experimental",
+  "design": {
+    "widthMm": 1500,
+    "heightMm": 1500,
+    "columns": [
+      { "widthMm": 750, "rows": [{ "heightMm": 1500, "opening": "hingedLeft" }] },
+      { "widthMm": 750, "rows": [{ "heightMm": 1500, "opening": "hingedRight" }] }
+    ]
+  },
+  "expectedPieces": [
+    { "role": "frame", "lengthMm": 1500, "startAngle": 45, "endAngle": 45, "quantity": 4 },
+    { "role": "mullion", "lengthMm": 1422, "startAngle": 90, "endAngle": 90, "quantity": 1 },
+    { "role": "sash", "lengthMm": 1432, "startAngle": 45, "endAngle": 45, "quantity": 4 },
+    { "role": "sash", "lengthMm": 703, "startAngle": 45, "endAngle": 45, "quantity": 4 }
+  ],
+  "expectedGlass": [
+    { "widthMm": 573, "heightMm": 1302, "quantity": 2 }
+  ],
+  "note": "تجريبي: ضلفتان 750 بينهما قاطع. من المرجع: القاطع 1422 = 1500 − 39 − 39 وعرض الضلفة 703 = 750 − 34 − 13. ارتفاع الضلفة 1432 والزجاج 573 × 1302 بالحساب من خصومات المرجع، لا من قصّ ورشة."
+}

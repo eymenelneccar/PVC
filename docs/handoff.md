@@ -2979,3 +2979,96 @@ The 4 skipped are the screenshot tests (off unless asked).
   from the worker home but is not gated (it has no money).
 - Glass appears in the picker only when it is in the imported price list or
   has a unit conversion.
+## Claude — CLAUDE-012 golden cases tool (engine) — 2026-12-11
+Branch `claude/golden-cases` from `main` (a41f57d), worked in a cloud clone,
+not on the owner's Windows machine. Committed locally; NOT pushed, NOT merged.
+apps/pvc_diamond untouched. models.dart and existing functions unchanged.
+
+### What it does
+- `lib/src/golden_cases.dart` (exported): strict versioned JSON
+  (`pvc-diamond-golden-case`, formatVersion 1) for one real window as cut:
+  system id/version, source (workshop/catalogue/referenceDocument + name +
+  page), evidence (experimental/catalogueVerified/workshopVerified), design
+  (width, height, columns → rows with opening per cell), expected pieces
+  (role, CUT length mm, two angles, quantity per window), expected glass
+  (width × height, quantity), optional note.
+- `parseGoldenCase` / `GoldenCase.fromJson`: refuses unknown keys, missing
+  keys, wrong types, fractional mm, zero/negative values, angles outside
+  1..90, unknown enum names, other format/version, column/row sums that do
+  not equal the outer size, empty lists, a bad id, and verified evidence whose
+  source kind does not match. Always `FormatException` with an Arabic message
+  naming the field path (package style for JSON input).
+- `compareGoldenCase`: runs `calculateGridWindow` (quantity 1) and returns a
+  `GoldenCaseReport` (match / mismatch / unsupported) with per-row expected,
+  engine and difference (engine − expected) for pieces, missing and extra
+  pieces, angle differences, and per-pane glass differences. Exact matches
+  are removed first, the rest paired longest-with-longest per role.
+  `toArabicText()` renders it.
+- Unsupported, never guessed: `product: door` (main has no door path), an
+  unknown system/version, and any `EngineRejection` (e.g. fixed cell on
+  Atlantik 750, sizes below the deductions) → «غير مدعوم» with the reason;
+  no pieces or glass are reported.
+- `bin/golden.dart`: file(s) or folder (recursive *.json, sorted) → Arabic
+  report and summary. Exit 0 only if all match, 1 otherwise, 64 usage.
+  File reading is in bin/ only.
+- `test/golden/`: 3 Atlantik 750 cases, all `evidence: experimental`,
+  `source.kind: referenceDocument` (PDF §6.1 p.12): tilt 600×600 (532),
+  two sashes 1500×1500 (703, 1422), middle sash 1700×1450 (1074×403,
+  944×273, 1064). Expected values were written by hand from the PDF figures
+  and its deductions, not copied from engine output. None is workshop data.
+- `docs/golden-cases.md` (Arabic): how a workshop enters a real case.
+- `docs/tasks/CLAUDE-012.md` (009–011 already exist on other branches).
+
+### Files
+- new: packages/pvc_engine/lib/src/golden_cases.dart,
+  packages/pvc_engine/bin/golden.dart,
+  packages/pvc_engine/test/golden_cases_test.dart,
+  packages/pvc_engine/test/golden/atlantik750_tilt_600x600.json,
+  packages/pvc_engine/test/golden/atlantik750_two_sashes_1500x1500.json,
+  packages/pvc_engine/test/golden/atlantik750_middle_sash_1700x1450.json,
+  docs/golden-cases.md, docs/tasks/CLAUDE-012.md
+- changed: packages/pvc_engine/lib/pvc_engine.dart (one export line),
+  docs/handoff.md
+
+### Checks (literal; Dart from Flutter 3.44.8 linux, the CI version:
+`/opt/flutter/bin/cache/dart-sdk/bin/dart`, `Dart SDK version: 3.12.2
+(stable)`; the Windows path C:\src\flutter\bin\dart.bat does not exist here)
+Run in packages/pvc_engine.
+- Baseline on main before any change: `00:01 +220: All tests passed!`
+  (220, not 249: the 249 count is on agent/gaps-control, not main).
+- `dart format --set-exit-if-changed lib test bin` →
+  `Formatted 37 files (0 changed) in 0.19 seconds.` exit 0.
+- `dart analyze` → `No issues found!` exit 0.
+- `dart test` → `00:01 +253: All tests passed!` exit 0 (220 + 33 new).
+- `dart run bin/golden.dart test/golden` →
+  ```
+  atlantik750.exp.middle-sash1700x1450: مطابقة (تجريبي، atlantik-750-experimental@0.1.0-pdf)
+  atlantik750.exp.tilt600x600: مطابقة (تجريبي، atlantik-750-experimental@0.1.0-pdf)
+  atlantik750.exp.two-sashes1500x1500: مطابقة (تجريبي، atlantik-750-experimental@0.1.0-pdf)
+  الملخص: عدد الحالات 3 — طابقت 3، اختلفت 0، غير مدعومة 0، غير صالحة 0.
+  ```
+  exit 0.
+- Sensitivity check (temporary, reverted with `git checkout`, not
+  committed): `sashDeductionAtMullion` 13 → 14 made the tool report
+  `اختلفت 2` with lines such as
+  `فرق: ضلفة متوقع 703 مم (45°/45°)، المحرك 702 مم (45°/45°)، الفرق -1 مم × 4`
+  and exit 1; the tilt case (no mullion) still matched.
+
+### Assumptions
+- A case describes ONE window; quantities are per window.
+- Piece lengths are saw CUT lengths (`CutPiece.cutLengthMm`); axis is not
+  recorded and not compared. Angles are an unordered pair.
+- Glass is width × height as drawn; a swapped pane shows as a difference.
+- Only `bin/golden.dart` resolves systems through `builtInGoldenSystem`,
+  which knows only `experimentalAtlantik750`; `compareGoldenCase` accepts any
+  resolver (e.g. one backed by the app catalogue).
+
+### Not done
+- No real workshop case exists; nothing here verifies or approves a formula.
+- Doors: main has no door calculation (agent/gaps-control has
+  `calculateDoor`); door cases report «غير مدعوم» until that is merged and
+  wired in. Sliding windows (`calculateSlidingWindow`) are not wired either.
+- Steel, beads, gaskets, hardware: not in the format (the engine does not
+  calculate them).
+- Not run on Windows; Arabic output in a Windows console may need UTF-8
+  (`chcp 65001`). No push, no merge, no other agent's review.
