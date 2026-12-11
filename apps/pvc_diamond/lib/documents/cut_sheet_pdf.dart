@@ -95,7 +95,7 @@ void _paintScene(
     c.closePath();
   }
 
-  for (final p in scene.polys) {
+  void poly(ScenePoly p) {
     if (p.fill.a > 0) {
       c.saveContext();
       if (p.fill.a < 1) c.setGraphicState(PdfGraphicState(opacity: p.fill.a));
@@ -113,10 +113,12 @@ void _paintScene(
       c.strokePath();
     }
   }
-  for (final l in scene.lines) {
+
+  void line(SceneLine l) {
     c.saveContext();
+    if (l.color.a < 1) c.setGraphicState(PdfGraphicState(opacity: l.color.a));
     c
-      ..setStrokeColor(color(l.color))
+      ..setStrokeColor(color(l.color.withValues(alpha: 1)))
       ..setLineWidth(l.width * 0.7)
       ..setLineCap(PdfLineCap.round);
     if (l.dashed) c.setLineDashPattern([4, 3]);
@@ -128,6 +130,11 @@ void _paintScene(
       ..strokePath();
     c.restoreContext();
   }
+
+  scene.polys.where((p) => !p.hardware).forEach(poly);
+  scene.grain.forEach(line);
+  scene.polys.where((p) => p.hardware).forEach(poly);
+  scene.lines.forEach(line);
 }
 
 pw.Widget windowDrawingPdf(
@@ -135,10 +142,38 @@ pw.Widget windowDrawingPdf(
   double width,
   double height, {
   bool monochrome = false,
+  ScenePalette? palette,
+  bool dimensions = true,
+  bool mirrored = false,
 }) {
   final size = Size(width, height);
-  final g = WindowGeometry(layout, size);
-  final scene = buildElevation(g);
+  final g = WindowGeometry(
+    layout,
+    dimensions ? size : Size(width + 128 - 16, height + 100 - 16),
+    trueProportions: !dimensions,
+  );
+  var scene = buildElevation(
+    g,
+    palette: palette ?? ScenePalette.standard,
+    hardware: !mirrored,
+    symbolOpacity: palette == null ? 1 : (mirrored ? 0.25 : 0.45),
+  );
+  if (mirrored) scene = scene.mirrored(g.outer.center.dx);
+  if (!dimensions) {
+    // No dimension lines: the window fills the box (8 pt margin).
+    final shift = Offset(
+      (width - g.outer.width) / 2 - g.outer.left,
+      (height - g.outer.height) / 2 - g.outer.top,
+    );
+    return pw.SizedBox(
+      width: width,
+      height: height,
+      child: pw.CustomPaint(
+        size: PdfPoint(width, height),
+        painter: (c, s) => _paintScene(c, s, scene.shifted(shift)),
+      ),
+    );
+  }
   final o = g.outer;
   final dim = PdfColor.fromInt(0xff8a9799);
 

@@ -5,10 +5,12 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
+import '../data/design_preview.dart';
 import '../data/order_quote_repository.dart';
 import '../data/lira.dart';
 import '../data/pricing_models.dart';
 import '../features/designer/design_state.dart';
+import '../features/preview/preview_painter.dart' show paletteOf;
 import 'cut_sheet_pdf.dart';
 import 'quote_pdf.dart' show quoteDate, exchangeText;
 
@@ -31,6 +33,43 @@ ResolvedLayout _layoutOf(GridWindowDesign design) {
   }
   return layout;
 }
+
+/// The preview colours frozen into an order quote for item [index], or
+/// `null` when the quote prints line drawings (the default).
+DesignPreview? frozenPreview(Fields f, int index) {
+  if (f[colourPreviewsKey] != 'true') return null;
+  return previewFromField(f[previewFieldKey(index)]);
+}
+
+/// The item's picture: the line drawing, or the coloured preview (inside,
+/// and outside too when the sides differ).
+pw.Widget _itemDrawing(ResolvedLayout layout, DesignPreview? preview) {
+  if (preview == null) {
+    return windowDrawingPdf(layout, 150, 120, monochrome: true);
+  }
+  pw.Widget view(ProfileColour c, double h, {bool outside = false}) =>
+      windowDrawingPdf(
+        layout,
+        150,
+        h,
+        palette: paletteOf(c),
+        dimensions: false,
+        mirrored: outside,
+      );
+  if (preview.sameBothSides) return view(preview.inside, 120);
+  return pw.Column(
+    children: [
+      view(preview.inside, 52),
+      ArText('من الداخل', style: const pw.TextStyle(fontSize: 7)),
+      view(preview.outside, 52, outside: true),
+      ArText('من الخارج', style: const pw.TextStyle(fontSize: 7)),
+    ],
+  );
+}
+
+String colourLine(DesignPreview p) => p.sameBothSides
+    ? 'اللون: ${p.inside.label}'
+    : 'اللون: ${p.inside.label} من الداخل · ${p.outside.label} من الخارج';
 
 /// The customer's quote for a whole order: every design with its drawing,
 /// size and price, then services, totals and the amount in words. Never
@@ -118,11 +157,9 @@ Future<Uint8List> buildOrderQuotePdf(
             child: pw.Row(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                windowDrawingPdf(
+                _itemDrawing(
                   _layoutOf(item.design.design),
-                  150,
-                  120,
-                  monochrome: true,
+                  frozenPreview(f, i),
                 ),
                 pw.SizedBox(width: 10),
                 pw.Expanded(
@@ -138,6 +175,8 @@ Future<Uint8List> buildOrderQuotePdf(
                       ArText(
                         'العرض ${item.design.design.widthMm} مم × الارتفاع ${item.design.design.heightMm} مم',
                       ),
+                      if (frozenPreview(f, i) case final p?)
+                        ArText(colourLine(p)),
                       ArText(
                         'العدد: ${lines[i].quantity} · سعر الوحدة: ${moneyText(lines[i].unitPrice)}',
                       ),
@@ -174,7 +213,11 @@ Future<Uint8List> buildOrderQuotePdf(
             'سعر الصرف المعتمد: ${exchangeText(q.rate!.sypPerUsdMilli)} ليرة لكل دولار',
           ),
         pw.SizedBox(height: 8),
-        ArText('الرسوم توضيحية؛ المقاسات حسب التصاميم المحفوظة مع العرض.'),
+        ArText(
+          f[colourPreviewsKey] == 'true'
+              ? 'الرسوم والألوان توضيحية؛ المقاسات حسب التصاميم المحفوظة مع العرض.'
+              : 'الرسوم توضيحية؛ المقاسات حسب التصاميم المحفوظة مع العرض.',
+        ),
       ],
     ),
   );

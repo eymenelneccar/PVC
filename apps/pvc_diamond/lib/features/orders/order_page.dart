@@ -10,6 +10,7 @@ import '../finance/finance_pages.dart';
 import '../finance/order_money_section.dart';
 import '../production/production_page.dart';
 import '../designer/designer_page.dart';
+import '../preview/preview_page.dart';
 import 'order_quote_page.dart';
 import 'orders_page.dart' show CustomerDialog;
 import '../help/help_widgets.dart';
@@ -380,9 +381,22 @@ class _OrderPageState extends State<OrderPage> {
                     'up' => guard(() => repo.move(l.itemId, -1)),
                     'down' => guard(() => repo.move(l.itemId, 1)),
                     'place' => editLocation(l),
+                    'preview' => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => PreviewPage(
+                          storage: widget.storage,
+                          designId: l.designId,
+                        ),
+                      ),
+                    ),
                     _ => guard(() => repo.removeItem(l.itemId)),
                   },
                   itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'preview',
+                      child: Text('معاينة ملوّنة'),
+                    ),
                     const PopupMenuItem(value: 'place', child: Text('المكان')),
                     if (i > 0)
                       const PopupMenuItem(value: 'up', child: Text('لأعلى')),

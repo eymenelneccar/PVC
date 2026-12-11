@@ -5,6 +5,7 @@ import 'finance_repository.dart';
 import 'production_repository.dart';
 import 'stock_repository.dart';
 import 'measurement_repository.dart';
+import 'design_preview.dart';
 import 'template_repository.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:pvc_engine/pvc_engine.dart';
@@ -31,8 +32,12 @@ const backupFormat = 'pvc-diamond-backup';
 /// of versions 1–7 restore only when no measurement sheet exists. 9 may
 /// hold the imported price list (workshop record `price_list`, AGENT-014),
 /// which older apps would refuse as an unknown record; restoring a file of
-/// versions 1–8 keeps the price list already on the device.
-const backupFormatVersion = 9;
+/// versions 1–8 keeps the price list already on the device. 10 adds the
+/// coloured preview settings of the designs (`previews`: settings and the
+/// background photos they use, base64, same limits as measurement photos);
+/// a file of versions 1–9 restores with no preview settings (display only:
+/// the designs fall back to white on a plain wall).
+const backupFormatVersion = 10;
 
 /// One backup file on disk.
 class BackupFile {
@@ -76,6 +81,8 @@ class BackupService {
   AppDatabase get _db => repository.db;
   MeasurementRepository get measurements =>
       MeasurementRepository(_db, photos: photos);
+  DesignPreviewRepository get previews =>
+      DesignPreviewRepository(_db, photos: photos);
 
   /// Writes a backup named `<label>-<UTC stamp>.json`. With [background],
   /// the JSON is encoded on another isolate so a large file (photos) does
@@ -101,6 +108,7 @@ class BackupService {
         'finance': await FinanceRepository(_db).exportRows(),
         'stock': await StockRepository(_db).exportRows(),
         'measurements': await measurements.exportRows(),
+        'previews': await previews.exportRows(),
         'designs': [
           for (final r in rows)
             {
@@ -296,6 +304,15 @@ class BackupService {
         'هذه النسخة أقدم من أوراق القياس ولا تحتويها؛ استعادتها تحذف أوراق القياس.',
       );
     }
+    final previewRows = version >= 10
+        ? DesignPreviewRepository.parseRows(
+            header['previews'],
+            designIds: {
+              for (final r in rows)
+                if (r.id.present) r.id.value,
+            },
+          )
+        : null;
     // Files older than 9 cannot hold a price list: keep the current one.
     final keptPrices = version < 9 && production != null
         ? await ProductionRepository(_db).record(PriceList.recordKey)
@@ -304,7 +321,9 @@ class BackupService {
     if (measurementRows != null) {
       await measurements.writePhotos(measurementRows);
     }
+    if (previewRows != null) await previews.writePhotos(previewRows);
     await _db.transaction(() async {
+      await previews.clear();
       await measurements.clear();
       await StockRepository(_db).clear();
       await FinanceRepository(_db).clear();
@@ -336,6 +355,7 @@ class BackupService {
       if (measurementRows != null) {
         await measurements.insertRows(measurementRows);
       }
+      if (previewRows != null) await previews.insertRows(previewRows);
     });
     return rows.length;
   }

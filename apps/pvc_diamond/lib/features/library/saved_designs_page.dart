@@ -6,6 +6,7 @@ import '../../app/theme.dart';
 import '../../data/backup_service.dart';
 import '../../data/design_repository.dart';
 import '../../data/storage.dart';
+import '../preview/preview_page.dart';
 
 String formatDate(DateTime d) {
   final l = d.toLocal();
@@ -233,8 +234,19 @@ class _SavedDesignsPageState extends State<SavedDesignsPage> {
       ),
       trailing: PopupMenuButton<String>(
         tooltip: 'خيارات',
-        onSelected: (v) => v == 'rename' ? _rename(d) : _delete(d),
+        onSelected: (v) => switch (v) {
+          'rename' => _rename(d),
+          'preview' => Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder: (_) =>
+                  PreviewPage(storage: widget.storage, designId: d.id),
+            ),
+          ),
+          _ => _delete(d),
+        },
         itemBuilder: (_) => const [
+          PopupMenuItem(value: 'preview', child: Text('معاينة ملوّنة')),
           PopupMenuItem(value: 'rename', child: Text('تغيير الاسم')),
           PopupMenuItem(
             value: 'delete',

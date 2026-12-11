@@ -45,6 +45,23 @@ const maxPhotoBytes = 2 * 1024 * 1024;
 const photoExtensions = ['jpg', 'jpeg', 'png', 'webp', 'heic'];
 final _photoName = RegExp(r'^[0-9a-f]{64}\.(jpg|jpeg|png|webp|heic)$');
 
+/// A content-addressed photo file name (SHA-256 of the bytes + extension).
+bool isPhotoName(String name) => _photoName.hasMatch(name);
+
+/// Decodes a photo carried in a backup and checks that its name is the
+/// SHA-256 of its bytes and that it is at most [maxPhotoBytes].
+Uint8List checkedPhoto(String name, String base64) {
+  if (!_photoName.hasMatch(name)) throw const FormatException('name');
+  final bytes = base64Decode(base64);
+  final hash = sha256(
+    bytes,
+  ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  if (bytes.length > maxPhotoBytes || !name.startsWith('$hash.')) {
+    throw const FormatException('photo');
+  }
+  return bytes;
+}
+
 class MeasurementLine {
   MeasurementLine({
     required this.location,
@@ -339,6 +356,11 @@ class MeasurementRepository {
       await temp.rename(file.path);
     }
     return name;
+  }
+
+  /// Writes bytes already checked with [checkedPhoto] under [name].
+  Future<void> writePhotoBytes(String name, Uint8List bytes) async {
+    await _writePhoto(bytes, p.extension(name).replaceFirst('.', ''));
   }
 
   File? photoFile(String name) {
@@ -859,15 +881,7 @@ class MeasurementRepository {
       final photos = <String, Uint8List>{};
       for (final MapEntry(:key, :value)
           in (j['photos']! as Map<String, Object?>).entries) {
-        if (!_photoName.hasMatch(key)) throw const FormatException('name');
-        final bytes = base64Decode(value! as String);
-        final hash = sha256(
-          bytes,
-        ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-        if (bytes.length > maxPhotoBytes || !key.startsWith('$hash.')) {
-          throw const FormatException('photo');
-        }
-        photos[key] = bytes;
+        photos[key] = checkedPhoto(key, value! as String);
       }
       final ids = <int>{};
       final rows = <Map<String, Object?>>[];

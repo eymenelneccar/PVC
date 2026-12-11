@@ -458,7 +458,7 @@ void main() {
       final service = BackupService(DesignRepository(db), backups);
       final fresh = await service.create();
       final doc = jsonDecode(await File(fresh.path).readAsString()) as Map;
-      expect(doc['version'], 9);
+      expect(doc['version'], backupFormatVersion);
       expect(
         ((doc['production'] as Map)['records'] as List).map(
           (r) => (r as Map)['key'],

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
+import 'dart:convert';
+
 import '../../data/database.dart';
+import '../../data/design_preview.dart';
 import '../../data/design_repository.dart';
 import '../../data/order_quote_repository.dart';
 import '../../data/order_repository.dart';
@@ -13,6 +16,21 @@ import '../pricing/pricing_fields.dart';
 
 /// Prices a whole order in one quote. The designs are frozen into the quote
 /// when it is issued; later edits never change an issued version.
+/// The quote fields with each item's preview colours frozen in when the
+/// coloured previews are on (display only: prices never read them).
+Fields withFrozenPreviews(Fields fields, List<DesignPreview> previews) {
+  final f = {
+    for (final e in fields.entries)
+      if (!e.key.startsWith('previewItem')) e.key: e.value,
+  };
+  if (f[colourPreviewsKey] == 'true') {
+    for (final (i, p) in previews.indexed) {
+      f[previewFieldKey(i)] = jsonEncode(p.toJson());
+    }
+  }
+  return f;
+}
+
 class OrderQuotePage extends StatefulWidget {
   const OrderQuotePage({
     required this.db,
@@ -31,6 +49,10 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
   late final quotes = OrderQuoteRepository(widget.db);
   Fields? fields;
   List<OrderQuoteItem> items = [];
+
+  /// Preview colours of each item (the saved design's, or those frozen in
+  /// the quote being copied), by index into [items].
+  List<DesignPreview> previews = [];
 
   /// Per-item final price / cost, by index into [items].
   final prices = <int, String>{};
@@ -56,11 +78,14 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
       final lines = await OrderRepository(widget.db).lines(widget.orderId);
       final designs = DesignRepository(widget.db);
       final loaded = <OrderQuoteItem>[];
+      final colours = <DesignPreview>[];
+      final previewRepo = DesignPreviewRepository(widget.db);
       for (final l in lines) {
         final (title, snapshot) = await designs.load(l.designId);
         loaded.add(
           OrderQuoteItem(title: title, location: l.location, design: snapshot),
         );
+        colours.add(await previewRepo.load(l.designId));
       }
       final list = await quotes.list(widget.orderId);
       if (mounted) {
@@ -71,6 +96,7 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
               'customer': widget.customerName,
           };
           items = loaded;
+          previews = colours;
           issued = list;
         });
       }
@@ -88,8 +114,13 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
       if ((fields![k] ?? '').trim().isEmpty) k,
   };
 
+  /// The fields to issue with: the colours of every item are frozen into
+  /// the quote when the coloured previews are on (display only: they do not
+  /// enter any price).
+  Fields issuedFields() => withFrozenPreviews(fields!, previews);
+
   OrderQuoteInput input() => OrderQuoteInput(
-    fields: {...fields!},
+    fields: issuedFields(),
     items: [
       for (final (i, it) in items.indexed)
         OrderQuoteItem(
@@ -148,6 +179,10 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
   void editAsNewVersion(IssuedOrderQuote q) => setState(() {
     fields = {...q.input.fields};
     items = [...q.input.items];
+    previews = [
+      for (final (i, _) in q.input.items.indexed)
+        previewFromField(q.input.fields[previewFieldKey(i)]),
+    ];
     prices
       ..clear()
       ..addAll({
@@ -256,6 +291,15 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
                 const Text('أقل من التكلفة'),
             ],
           ],
+        ),
+        SwitchListTile(
+          key: const ValueKey('quote-colour-previews'),
+          title: const Text('إضافة المعاينة الملوّنة إلى عرض السعر'),
+          subtitle: const Text(
+            'صورة ملوّنة لكل بند بدل الرسم الخطي (الألوان من «معاينة ملوّنة»).',
+          ),
+          value: f[colourPreviewsKey] == 'true',
+          onChanged: (v) => setState(() => f[colourPreviewsKey] = '$v'),
         ),
         const SizedBox(height: 12),
         const Text('الخدمات (تركيب، نقل، فك...)'),

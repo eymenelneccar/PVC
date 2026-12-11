@@ -38,7 +38,12 @@ typedef SpanFlags = ({bool entered, bool locked});
 /// Illustrative front elevation geometry. Proportions follow the measured
 /// spans; profile widths are visual only, NOT manufacturing dimensions.
 class WindowGeometry {
-  WindowGeometry(this.layout, Size size, {this.selectedColumn = 0}) {
+  WindowGeometry(
+    this.layout,
+    Size size, {
+    this.selectedColumn = 0,
+    bool trueProportions = false,
+  }) {
     const padX = 64.0;
     const padY = 50.0;
     final w = layout.widthMm.toDouble();
@@ -52,7 +57,11 @@ class WindowGeometry {
       width: w * scale,
       height: h * scale,
     );
-    frame = (70 * scale).clamp(5.0, 16.0);
+    // The coloured preview keeps the frame in proportion to the window
+    // (70 mm face) instead of the designer's readable 5–16 px band.
+    frame = trueProportions
+        ? math.max(2.0, 70 * scale)
+        : (70 * scale).clamp(5.0, 16.0);
     mullion = frame * 0.9;
   }
 

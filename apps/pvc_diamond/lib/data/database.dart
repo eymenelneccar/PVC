@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'design_preview.dart';
 import 'device_settings.dart';
 import 'measurement_repository.dart';
 import 'stock_repository.dart';
@@ -195,7 +196,7 @@ class AppDatabase extends _$AppDatabase {
 
   /// Bump with a written migration step for every schema change.
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -207,9 +208,10 @@ class AppDatabase extends _$AppDatabase {
       await _createProductionTables();
       await StockRepository.createTables(this);
       await _createVersion8Tables();
+      await _createVersion9Tables();
     },
     onUpgrade: (m, from, to) async {
-      if (from < 1 || to > 8 || from >= to) {
+      if (from < 1 || to > 9 || from >= to) {
         throw UnsupportedError('No migration from schema $from to $to.');
       }
       if (from < 2 && to >= 2) {
@@ -233,6 +235,7 @@ class AppDatabase extends _$AppDatabase {
         await StockRepository.createTables(this);
       }
       if (from < 8 && to >= 8) await _createVersion8Tables();
+      if (from < 9 && to >= 9) await _createVersion9Tables();
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
@@ -244,6 +247,12 @@ class AppDatabase extends _$AppDatabase {
   Future<void> _createVersion8Tables() async {
     await DeviceSettings.createTable(this);
     await MeasurementRepository.createTable(this);
+  }
+
+  /// Schema 9 (AGENT-015 part A) only ADDS a table: the coloured preview
+  /// settings of each saved design (display only).
+  Future<void> _createVersion9Tables() async {
+    await DesignPreviewRepository.createTable(this);
   }
 
   Future<void> _createProductionTables() async {

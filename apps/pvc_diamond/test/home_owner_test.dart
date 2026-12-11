@@ -386,7 +386,7 @@ void main() {
             .data
             .values
             .single,
-        8,
+        db.schemaVersion,
       );
       await db.close();
       await dir.delete(recursive: true);
