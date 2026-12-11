@@ -5,6 +5,7 @@ export 'src/cutting.dart';
 export 'src/experimental_fixtures.dart';
 export 'src/formula.dart';
 export 'src/glass.dart';
+export 'src/golden_cases.dart';
 export 'src/golden_examples.dart';
 export 'src/grid.dart';
 export 'src/materials.dart';

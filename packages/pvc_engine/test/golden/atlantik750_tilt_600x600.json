@@ -1,0 +1,28 @@
+{
+  "format": "pvc-diamond-golden-case",
+  "formatVersion": 1,
+  "id": "atlantik750.exp.tilt600x600",
+  "product": "window",
+  "system": { "id": "atlantik-750-experimental", "version": "0.1.0-pdf" },
+  "source": {
+    "kind": "referenceDocument",
+    "name": "خطة-تطبيق-ورش-PVC.pdf، القسم 6.1",
+    "page": "12"
+  },
+  "evidence": "experimental",
+  "design": {
+    "widthMm": 600,
+    "heightMm": 600,
+    "columns": [
+      { "widthMm": 600, "rows": [{ "heightMm": 600, "opening": "tilt" }] }
+    ]
+  },
+  "expectedPieces": [
+    { "role": "frame", "lengthMm": 600, "startAngle": 45, "endAngle": 45, "quantity": 4 },
+    { "role": "sash", "lengthMm": 532, "startAngle": 45, "endAngle": 45, "quantity": 4 }
+  ],
+  "expectedGlass": [
+    { "widthMm": 402, "heightMm": 402, "quantity": 1 }
+  ],
+  "note": "تجريبي: قلاب 600 × 600 من جدول التحقق في المرجع (532 = 600 − 34 − 34). الزجاج 402 = 532 − 65 − 65 بالحساب من خصومات المرجع، لا من قصّ ورشة. اللحام صفر كما في النظام التجريبي."
+}
