@@ -13,6 +13,7 @@ import '../production/production_page.dart';
 import '../designer/designer_page.dart';
 import '../preview/preview_page.dart';
 import '../appointments/appointment_page.dart';
+import '../owner/worker_gate.dart';
 import 'order_control_section.dart';
 import 'order_quote_page.dart';
 import 'orders_page.dart' show CustomerDialog;
@@ -255,7 +256,14 @@ class _OrderPageState extends State<OrderPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => WorkerModeBuilder(
+    db: designs.db,
+    builder: (context, mode) => _page(context, worker: mode != false),
+  );
+
+  /// [worker]: read only, with no money, quote, production, statement,
+  /// edits or deletion (AGENT-016 part 4).
+  Widget _page(BuildContext context, {required bool worker}) {
     final o = order;
     final c = customer;
     if (o == null || c == null) {
@@ -269,16 +277,18 @@ class _OrderPageState extends State<OrderPage> {
         title: Text(o.title),
         actions: [
           const HelpButton(HelpTopic.order),
-          IconButton(
-            tooltip: 'تعديل اسم الطلبية والملاحظات',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: editOrder,
-          ),
-          IconButton(
-            tooltip: 'حذف الطلبية',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: deleteOrder,
-          ),
+          if (!worker) ...[
+            IconButton(
+              tooltip: 'تعديل اسم الطلبية والملاحظات',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: editOrder,
+            ),
+            IconButton(
+              tooltip: 'حذف الطلبية',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: deleteOrder,
+            ),
+          ],
         ],
       ),
       body: ListView(
@@ -291,49 +301,58 @@ class _OrderPageState extends State<OrderPage> {
               subtitle: Text(
                 [c.phone, c.address].where((s) => s.isNotEmpty).join(' · '),
               ),
-              trailing: const Icon(Icons.edit_outlined),
-              onTap: () async {
-                await showDialog<bool>(
-                  context: context,
-                  builder: (_) => CustomerDialog(repo: repo, customer: c),
-                );
-                await load();
-              },
+              trailing: worker ? null : const Icon(Icons.edit_outlined),
+              onTap: worker
+                  ? null
+                  : () async {
+                      await showDialog<bool>(
+                        context: context,
+                        builder: (_) => CustomerDialog(repo: repo, customer: c),
+                      );
+                      await load();
+                    },
             ),
           ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              key: const ValueKey('customer-statement'),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) =>
-                      StatementPage(db: designs.db, customerId: c.id),
+          if (!worker)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: const ValueKey('customer-statement'),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        StatementPage(db: designs.db, customerId: c.id),
+                  ),
+                ),
+                icon: const Icon(Icons.receipt_long_outlined),
+                label: const Text('كشف حساب الزبون'),
+              ),
+            ),
+          appointments(c, worker: worker),
+          if (worker)
+            Text(
+              'المرحلة: ${orderStageLabels[o.stage] ?? o.stage}',
+              key: const ValueKey('order-stage-text'),
+            )
+          else
+            DropdownButtonFormField<String>(
+              key: const ValueKey('order-stage'),
+              initialValue: o.stage,
+              decoration: const InputDecoration(labelText: 'المرحلة'),
+              items: [
+                for (final s in orderStages)
+                  DropdownMenuItem(value: s, child: Text(orderStageLabels[s]!)),
+              ],
+              onChanged: (v) => guard(
+                () => repo.updateOrder(
+                  o.id,
+                  title: o.title,
+                  stage: v!,
+                  notes: o.notes,
                 ),
               ),
-              icon: const Icon(Icons.receipt_long_outlined),
-              label: const Text('كشف حساب الزبون'),
             ),
-          ),
-          appointments(c),
-          DropdownButtonFormField<String>(
-            key: const ValueKey('order-stage'),
-            initialValue: o.stage,
-            decoration: const InputDecoration(labelText: 'المرحلة'),
-            items: [
-              for (final s in orderStages)
-                DropdownMenuItem(value: s, child: Text(orderStageLabels[s]!)),
-            ],
-            onChanged: (v) => guard(
-              () => repo.updateOrder(
-                o.id,
-                title: o.title,
-                stage: v!,
-                notes: o.notes,
-              ),
-            ),
-          ),
           if (o.notes.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -344,23 +363,24 @@ class _OrderPageState extends State<OrderPage> {
             'البنود (${lines.length})',
             style: Theme.of(context).textTheme.titleMedium,
           ),
-          Wrap(
-            spacing: 4,
-            children: [
-              TextButton.icon(
-                key: const ValueKey('draw-new-item'),
-                onPressed: drawNewItem,
-                icon: const Icon(Icons.draw_outlined),
-                label: const Text('رسم بند جديد'),
-              ),
-              TextButton.icon(
-                key: const ValueKey('add-designs'),
-                onPressed: addDesigns,
-                icon: const Icon(Icons.add),
-                label: const Text('إضافة تصاميم'),
-              ),
-            ],
-          ),
+          if (!worker)
+            Wrap(
+              spacing: 4,
+              children: [
+                TextButton.icon(
+                  key: const ValueKey('draw-new-item'),
+                  onPressed: drawNewItem,
+                  icon: const Icon(Icons.draw_outlined),
+                  label: const Text('رسم بند جديد'),
+                ),
+                TextButton.icon(
+                  key: const ValueKey('add-designs'),
+                  onPressed: addDesigns,
+                  icon: const Icon(Icons.add),
+                  label: const Text('إضافة تصاميم'),
+                ),
+              ],
+            ),
           if (lines.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 24),
@@ -381,7 +401,7 @@ class _OrderPageState extends State<OrderPage> {
                   '${l.widthMm} × ${l.heightMm} مم · العدد ${l.quantity}'
                   '${l.hasResult ? '' : ' · بلا حساب تصنيع'}',
                 ),
-                onTap: () => editLocation(l),
+                onTap: worker ? null : () => editLocation(l),
                 trailing: PopupMenuButton<String>(
                   tooltip: 'خيارات البند',
                   onSelected: (v) => switch (v) {
@@ -404,44 +424,54 @@ class _OrderPageState extends State<OrderPage> {
                       value: 'preview',
                       child: Text('معاينة ملوّنة'),
                     ),
-                    const PopupMenuItem(value: 'place', child: Text('المكان')),
-                    if (i > 0)
-                      const PopupMenuItem(value: 'up', child: Text('لأعلى')),
-                    if (i < lines.length - 1)
-                      const PopupMenuItem(value: 'down', child: Text('لأسفل')),
-                    const PopupMenuItem(
-                      value: 'remove',
-                      child: Text('إزالة من الطلبية'),
-                    ),
+                    if (!worker) ...[
+                      const PopupMenuItem(
+                        value: 'place',
+                        child: Text('المكان'),
+                      ),
+                      if (i > 0)
+                        const PopupMenuItem(value: 'up', child: Text('لأعلى')),
+                      if (i < lines.length - 1)
+                        const PopupMenuItem(
+                          value: 'down',
+                          child: Text('لأسفل'),
+                        ),
+                      const PopupMenuItem(
+                        value: 'remove',
+                        child: Text('إزالة من الطلبية'),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            key: const ValueKey('order-quote'),
-            onPressed: openQuote,
-            icon: const Icon(Icons.request_quote_outlined),
-            label: const Text('عرض سعر للطلبية كاملة'),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            key: const ValueKey('order-production'),
-            onPressed: openProduction,
-            icon: const Icon(Icons.factory_outlined),
-            label: const Text('المواد والقص للطلبية كاملة'),
-          ),
-          const SizedBox(height: 24),
-          OrderMoneySection(
-            db: designs.db,
-            orderId: o.id,
-            refreshToken: moneyToken,
-          ),
-          OrderControlSection(
-            db: designs.db,
-            orderId: o.id,
-            refreshToken: moneyToken,
-          ),
+          if (!worker) ...[
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              key: const ValueKey('order-quote'),
+              onPressed: openQuote,
+              icon: const Icon(Icons.request_quote_outlined),
+              label: const Text('عرض سعر للطلبية كاملة'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const ValueKey('order-production'),
+              onPressed: openProduction,
+              icon: const Icon(Icons.factory_outlined),
+              label: const Text('المواد والقص للطلبية كاملة'),
+            ),
+            const SizedBox(height: 24),
+            OrderMoneySection(
+              db: designs.db,
+              orderId: o.id,
+              refreshToken: moneyToken,
+            ),
+            OrderControlSection(
+              db: designs.db,
+              orderId: o.id,
+              refreshToken: moneyToken,
+            ),
+          ],
         ],
       ),
     );
@@ -458,7 +488,7 @@ extension on _OrderPageState {
   }
 
   /// The order's next appointment and «موعد تركيب».
-  Widget appointments(Customer c) {
+  Widget appointments(Customer c, {bool worker = false}) {
     final n = next;
     final db = designs.db;
     return Padding(
@@ -482,21 +512,22 @@ extension on _OrderPageState {
                 ),
               ),
             ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              key: const ValueKey('order-new-appointment'),
-              onPressed: () => openAppointment(
-                AppointmentPage(
-                  db: db,
-                  orderId: widget.orderId,
-                  address: c.address,
+          if (!worker)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: const ValueKey('order-new-appointment'),
+                onPressed: () => openAppointment(
+                  AppointmentPage(
+                    db: db,
+                    orderId: widget.orderId,
+                    address: c.address,
+                  ),
                 ),
+                icon: const Icon(Icons.event_available_outlined),
+                label: const Text('موعد تركيب'),
               ),
-              icon: const Icon(Icons.event_available_outlined),
-              label: const Text('موعد تركيب'),
             ),
-          ),
         ],
       ),
     );

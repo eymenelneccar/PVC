@@ -26,6 +26,7 @@ import '../orders/order_page.dart';
 import '../production/workshop_settings_page.dart' show askInstallationGap;
 import '../help/help_widgets.dart';
 import '../help/help_texts.dart';
+import '../owner/worker_gate.dart';
 
 /// Picks one photo file for a measurement line. Replaceable in tests.
 typedef PickPhoto = Future<File?> Function(BuildContext context);
@@ -691,7 +692,14 @@ class _MeasurementSheetPageState extends State<MeasurementSheetPage> {
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => WorkerModeBuilder(
+    db: db,
+    builder: (context, mode) => _page(context, worker: mode != false),
+  );
+
+  /// [worker]: no deposit (money), no conversion to an order (AGENT-016
+  /// part 4); measuring, saving and the PDF (which has no money) stay.
+  Widget _page(BuildContext context, {required bool worker}) {
     final s = sheet;
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
@@ -739,7 +747,7 @@ class _MeasurementSheetPageState extends State<MeasurementSheetPage> {
                   if (s!.address.isNotEmpty) Text('العنوان: ${s.address}'),
                   Text('تاريخ القياس: ${dayText(s.date)}'),
                   if (s.measuredBy.isNotEmpty) Text('قاس: ${s.measuredBy}'),
-                  if (s.deposit != null)
+                  if (s.deposit != null && !worker)
                     Text(
                       s.depositReceiptId != null
                           ? 'العربون: ${moneyText(s.deposit!.amount)} (مسجّل سند قبض)'
@@ -870,57 +878,59 @@ class _MeasurementSheetPageState extends State<MeasurementSheetPage> {
                       label: const Text('إضافة بند'),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'عربون (اختياري)',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  const Text(
-                    'لا يُسجَّل سند قبض إلا عند تحويل الورقة إلى طلبية.',
-                  ),
-                  Wrap(
-                    spacing: 12,
-                    children: [
-                      SizedBox(
-                        width: depositCurrency == Currency.syp ? 300 : 160,
-                        child: AmountField(
-                          fieldKey: const ValueKey('deposit-amount'),
-                          label: 'المبلغ',
-                          syp: depositCurrency == Currency.syp,
-                          controller: depositAmount,
-                          enabled: s?.depositReceiptId == null,
+                  if (!worker) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      'عربون (اختياري)',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    const Text(
+                      'لا يُسجَّل سند قبض إلا عند تحويل الورقة إلى طلبية.',
+                    ),
+                    Wrap(
+                      spacing: 12,
+                      children: [
+                        SizedBox(
+                          width: depositCurrency == Currency.syp ? 300 : 160,
+                          child: AmountField(
+                            fieldKey: const ValueKey('deposit-amount'),
+                            label: 'المبلغ',
+                            syp: depositCurrency == Currency.syp,
+                            controller: depositAmount,
+                            enabled: s?.depositReceiptId == null,
+                          ),
                         ),
-                      ),
-                      DropdownButton<Currency>(
-                        key: const ValueKey('deposit-currency'),
-                        value: depositCurrency,
-                        items: [
-                          for (final c in Currency.values)
-                            DropdownMenuItem(
-                              value: c,
-                              child: Text(currencyAr(c)),
-                            ),
-                        ],
-                        onChanged: s?.depositReceiptId != null
-                            ? null
-                            : (v) => setState(() => depositCurrency = v!),
-                      ),
-                      DropdownButton<String>(
-                        key: const ValueKey('deposit-method'),
-                        value: depositMethod,
-                        items: [
-                          for (final m in const ['cash', 'transfer'])
-                            DropdownMenuItem(
-                              value: m,
-                              child: Text(receiptMethodLabels[m]!),
-                            ),
-                        ],
-                        onChanged: s?.depositReceiptId != null
-                            ? null
-                            : (v) => setState(() => depositMethod = v!),
-                      ),
-                    ],
-                  ),
+                        DropdownButton<Currency>(
+                          key: const ValueKey('deposit-currency'),
+                          value: depositCurrency,
+                          items: [
+                            for (final c in Currency.values)
+                              DropdownMenuItem(
+                                value: c,
+                                child: Text(currencyAr(c)),
+                              ),
+                          ],
+                          onChanged: s?.depositReceiptId != null
+                              ? null
+                              : (v) => setState(() => depositCurrency = v!),
+                        ),
+                        DropdownButton<String>(
+                          key: const ValueKey('deposit-method'),
+                          value: depositMethod,
+                          items: [
+                            for (final m in const ['cash', 'transfer'])
+                              DropdownMenuItem(
+                                value: m,
+                                child: Text(receiptMethodLabels[m]!),
+                              ),
+                          ],
+                          onChanged: s?.depositReceiptId != null
+                              ? null
+                              : (v) => setState(() => depositMethod = v!),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
                 if (error != null)
                   Padding(
@@ -959,13 +969,17 @@ class _MeasurementSheetPageState extends State<MeasurementSheetPage> {
                         onPressed: newVersion,
                         child: const Text('نسخة جديدة للتعديل'),
                       ),
-                      FilledButton(
-                        key: const ValueKey('convert-sheet'),
-                        onPressed: convert,
-                        child: const Text('تحويل لطلبية'),
-                      ),
+                      if (!worker)
+                        FilledButton(
+                          key: const ValueKey('convert-sheet'),
+                          onPressed: convert,
+                          child: const Text('تحويل لطلبية'),
+                        ),
                     ],
-                    if (s != null && s.depositPending && s.orderId != null)
+                    if (!worker &&
+                        s != null &&
+                        s.depositPending &&
+                        s.orderId != null)
                       OutlinedButton(
                         key: const ValueKey('record-deposit'),
                         onPressed: recordDeposit,

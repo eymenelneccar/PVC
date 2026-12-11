@@ -8,6 +8,7 @@ import '../../data/pricing_models.dart';
 import '../../data/stock_repository.dart';
 import '../finance/finance_widgets.dart';
 import '../owner/owner_pin.dart';
+import '../owner/worker_gate.dart';
 
 String _bars(int bars, int mm) =>
     '$bars ${bars == 1 ? 'عود' : 'أعواد'} (${usageText(mm, UsageUnit.metre)})';
@@ -97,7 +98,13 @@ class _OrderControlSectionState extends State<OrderControlSection> {
       AmountRow(label, '$notAvailableText: ${reason ?? ''}', key: key);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => NotForWorker(
+    db: widget.db,
+    blocked: const WorkerBlockedText(),
+    child: Builder(builder: _section),
+  );
+
+  Widget _section(BuildContext context) {
     if (!ownerOpen) {
       return Card(
         child: ListTile(

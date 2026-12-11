@@ -13,6 +13,7 @@ import '../owner/owner_pin.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 import '../../data/catalogue_repository.dart';
 import '../library/saved_designs_page.dart' show askTitle;
+import '../owner/worker_gate.dart';
 
 class CataloguePage extends StatefulWidget {
   const CataloguePage({required this.repository, this.importFolder, super.key});
@@ -371,7 +372,12 @@ class _CataloguePageState extends State<CataloguePage> {
     ProfileRole.extension => 'توسعة',
   };
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => NotForWorker.page(
+    db: widget.repository.db,
+    child: Builder(builder: _page),
+  );
+
+  Widget _page(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('الشركات والأنظمة'),
       actions: [

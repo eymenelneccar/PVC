@@ -6,6 +6,7 @@ import '../../data/storage.dart';
 import '../finance/export_page.dart';
 import '../finance/finance_pages.dart';
 import '../owner/owner_pin.dart';
+import '../owner/worker_gate.dart';
 import '../stock/stock_pages.dart';
 import 'order_page.dart';
 import '../help/help_widgets.dart';
@@ -70,88 +71,98 @@ class _OrdersPageState extends State<OrdersPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => WorkerModeBuilder(
+    db: widget.storage.repository.db,
+    builder: (context, mode) => _page(context, worker: mode != false),
+  );
+
+  /// [worker]: read-only list (no money menu, customers or new order).
+  Widget _page(BuildContext context, {required bool worker}) {
     final list = orders;
     return Scaffold(
       appBar: AppBar(
         title: const Text('الطلبيات'),
         actions: [
-          PopupMenuButton<String>(
-            key: const ValueKey('finance-menu'),
-            tooltip: 'المال والمخزن',
-            icon: const Icon(Icons.account_balance_wallet_outlined),
-            onSelected: (v) async {
-              final db = widget.storage.repository.db;
-              if (v == 'export' && !await requireOwner(context, db)) return;
-              if (!context.mounted) return;
-              await Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => switch (v) {
-                    'debts' => DebtsPage(db: db),
-                    'cheques' => ChequesPage(db: db),
-                    'stock' => StockPage(db: db),
-                    'export' => ExportPage(
-                      db: db,
-                      folder: widget.storage.exportFolder,
-                      share: widget.shareExport,
-                    ),
-                    _ => CashboxPage(db: db),
-                  },
+          if (!worker) ...[
+            PopupMenuButton<String>(
+              key: const ValueKey('finance-menu'),
+              tooltip: 'المال والمخزن',
+              icon: const Icon(Icons.account_balance_wallet_outlined),
+              onSelected: (v) async {
+                final db = widget.storage.repository.db;
+                if (v == 'export' && !await requireOwner(context, db)) return;
+                if (!context.mounted) return;
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => switch (v) {
+                      'debts' => DebtsPage(db: db),
+                      'cheques' => ChequesPage(db: db),
+                      'stock' => StockPage(db: db),
+                      'export' => ExportPage(
+                        db: db,
+                        folder: widget.storage.exportFolder,
+                        share: widget.shareExport,
+                      ),
+                      _ => CashboxPage(db: db),
+                    },
+                  ),
+                );
+                await load();
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  key: ValueKey('open-stock'),
+                  value: 'stock',
+                  child: Text('المخزن'),
                 ),
-              );
-              await load();
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                key: ValueKey('open-stock'),
-                value: 'stock',
-                child: Text('المخزن'),
-              ),
-              PopupMenuItem(
-                key: ValueKey('open-debts'),
-                value: 'debts',
-                child: Text('الديون'),
-              ),
-              PopupMenuItem(
-                key: ValueKey('open-cheques'),
-                value: 'cheques',
-                child: Text('الشيكات'),
-              ),
-              PopupMenuItem(
-                key: ValueKey('open-cashbox'),
-                value: 'cashbox',
-                child: Text('الصندوق'),
-              ),
-              PopupMenuItem(
-                key: ValueKey('open-export'),
-                value: 'export',
-                child: Text('تصدير إلى Excel'),
-              ),
-            ],
-          ),
-          IconButton(
-            key: const ValueKey('customers'),
-            tooltip: 'الزبائن',
-            icon: const Icon(Icons.people_outline),
-            onPressed: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => CustomersPage(repo: repo),
+                PopupMenuItem(
+                  key: ValueKey('open-debts'),
+                  value: 'debts',
+                  child: Text('الديون'),
                 ),
-              );
-              await load();
-            },
-          ),
+                PopupMenuItem(
+                  key: ValueKey('open-cheques'),
+                  value: 'cheques',
+                  child: Text('الشيكات'),
+                ),
+                PopupMenuItem(
+                  key: ValueKey('open-cashbox'),
+                  value: 'cashbox',
+                  child: Text('الصندوق'),
+                ),
+                PopupMenuItem(
+                  key: ValueKey('open-export'),
+                  value: 'export',
+                  child: Text('تصدير إلى Excel'),
+                ),
+              ],
+            ),
+            IconButton(
+              key: const ValueKey('customers'),
+              tooltip: 'الزبائن',
+              icon: const Icon(Icons.people_outline),
+              onPressed: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => CustomersPage(repo: repo),
+                  ),
+                );
+                await load();
+              },
+            ),
+          ],
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        key: const ValueKey('new-order'),
-        onPressed: newOrder,
-        icon: const Icon(Icons.add),
-        label: const Text('طلبية جديدة'),
-      ),
+      floatingActionButton: worker
+          ? null
+          : FloatingActionButton.extended(
+              key: const ValueKey('new-order'),
+              onPressed: newOrder,
+              icon: const Icon(Icons.add),
+              label: const Text('طلبية جديدة'),
+            ),
       body: Column(
         children: [
           Padding(

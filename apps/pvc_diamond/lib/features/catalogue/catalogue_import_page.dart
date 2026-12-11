@@ -9,6 +9,7 @@ import '../../app/theme.dart';
 import '../../data/catalogue_import.dart';
 import '../../data/database.dart';
 import '../settings/backup_card.dart' show openBackupFolder;
+import '../owner/worker_gate.dart';
 
 /// Opens a folder in the file manager (Explorer on Windows). Replaceable in
 /// tests.
@@ -184,7 +185,12 @@ class _CatalogueImportPageState extends State<CatalogueImportPage> {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => NotForWorker.page(
+    db: widget.db,
+    child: Builder(builder: _page),
+  );
+
+  Widget _page(BuildContext context) {
     final plan = _plan;
     return Scaffold(
       appBar: AppBar(title: const Text('استيراد من Excel')),
@@ -429,7 +435,12 @@ class PriceListPage extends StatelessWidget {
   final AppDatabase db;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => NotForWorker.page(
+    db: db,
+    child: Builder(builder: _page),
+  );
+
+  Widget _page(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('قائمة الأسعار المستوردة')),
     body: FutureBuilder<PriceList>(
       future: PriceList.load(db),

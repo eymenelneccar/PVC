@@ -14,6 +14,7 @@ import '../designer/design_state.dart';
 import '../measurements/measurement_pages.dart' show PickPhoto, photoPicker;
 import '../settings/backup_card.dart' show openBackupFolder;
 import 'preview_painter.dart';
+import '../owner/worker_gate.dart';
 
 /// Hands a rendered PNG to the owner: the share sheet on a phone, the
 /// previews folder on a desktop. Replaceable in tests.
@@ -427,9 +428,15 @@ class _PreviewPageState extends State<PreviewPage> {
         label: const Text('حفظ ومشاركة صورة PNG'),
       ),
       const SizedBox(height: 6),
-      Text(
-        'لإضافتها إلى عرض السعر: فعّل «المعاينة الملوّنة» في عرض سعر الطلبية.',
-        style: TextStyle(color: Theme.of(context).hintColor),
+      // Not in worker mode: the quote is the owner's (AGENT-016 part 4).
+      WorkerModeBuilder(
+        db: widget.storage.repository.db,
+        builder: (context, mode) => mode != false
+            ? const SizedBox.shrink()
+            : Text(
+                'لإضافتها إلى عرض السعر: فعّل «المعاينة الملوّنة» في عرض سعر الطلبية.',
+                style: TextStyle(color: Theme.of(context).hintColor),
+              ),
       ),
     ],
   );

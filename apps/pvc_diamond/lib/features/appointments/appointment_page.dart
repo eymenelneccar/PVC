@@ -8,6 +8,7 @@ import '../../data/order_repository.dart';
 import '../../documents/appointment_pdf.dart';
 import '../../documents/cut_sheet_pdf.dart' show PdfFonts;
 import '../finance/finance_pages.dart' show shareWithSystem;
+import '../owner/worker_gate.dart';
 
 /// Hands the customer's short text (and a small card PDF) to the system.
 /// Replaceable in tests.
@@ -323,7 +324,13 @@ class _AppointmentPageState extends State<AppointmentPage> {
   String orderLabel(OrderSummary o) => '${o.title} — ${o.customerName}';
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => WorkerModeBuilder(
+    db: widget.db,
+    builder: (context, mode) => _page(context, worker: mode != false),
+  );
+
+  /// [worker]: no new order from here (AGENT-016 part 4).
+  Widget _page(BuildContext context, {required bool worker}) {
     final s = saved;
     return Scaffold(
       appBar: AppBar(
@@ -387,7 +394,7 @@ class _AppointmentPageState extends State<AppointmentPage> {
                           ],
                           onChanged: pickOrder,
                         ),
-                      if (widget.customerId != null)
+                      if (widget.customerId != null && !worker)
                         Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: TextButton.icon(

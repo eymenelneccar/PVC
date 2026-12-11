@@ -7,6 +7,7 @@ import '../../data/finance_repository.dart';
 import '../../data/pricing_models.dart';
 import 'finance_pages.dart';
 import 'finance_widgets.dart';
+import '../owner/worker_gate.dart';
 
 /// «الدفعات» of an order: agreed total, paid, remaining and the receipts;
 /// then the owner-only expenses and profit (never on customer documents).
@@ -187,7 +188,13 @@ class _OrderMoneySectionState extends State<OrderMoneySection> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => NotForWorker(
+    db: widget.db,
+    blocked: const WorkerBlockedText(),
+    child: Builder(builder: _section),
+  );
+
+  Widget _section(BuildContext context) {
     final f = finance;
     if (f == null) {
       return Text(error ?? 'جارٍ تحميل الدفعات');

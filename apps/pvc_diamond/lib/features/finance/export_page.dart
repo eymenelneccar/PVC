@@ -8,6 +8,7 @@ import '../../app/theme.dart';
 import '../../data/database.dart';
 import '../../data/excel_export.dart';
 import 'finance_widgets.dart';
+import '../owner/worker_gate.dart';
 
 /// Hands an exported file to the owner: on a desktop the folder opens; on a
 /// phone the share sheet (through `printing`, as backups and the import
@@ -124,7 +125,12 @@ class _ExportPageState extends State<ExportPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => NotForWorker.page(
+    db: widget.db,
+    child: Builder(builder: _page),
+  );
+
+  Widget _page(BuildContext context) {
     final folder = widget.folder;
     return Scaffold(
       appBar: AppBar(title: const Text('تصدير إلى Excel')),

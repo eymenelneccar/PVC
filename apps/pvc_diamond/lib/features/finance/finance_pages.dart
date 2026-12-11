@@ -12,6 +12,7 @@ import '../../documents/cut_sheet_pdf.dart';
 import '../../documents/finance_pdf.dart';
 import 'finance_widgets.dart';
 import '../help/help_widgets.dart';
+import '../owner/worker_gate.dart';
 
 Future<WorkshopHeader> workshopHeader(AppDatabase db) async =>
     WorkshopHeader.fromFields(await QuoteRepository(db).settings());
@@ -129,7 +130,12 @@ class _StatementPageState extends State<StatementPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => NotForWorker.page(
+    db: widget.db,
+    child: Builder(builder: _page),
+  );
+
+  Widget _page(BuildContext context) {
     final s = statement;
     return Scaffold(
       appBar: AppBar(
@@ -224,7 +230,12 @@ class _DebtsPageState extends State<DebtsPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => NotForWorker.page(
+    db: widget.db,
+    child: Builder(builder: _page),
+  );
+
+  Widget _page(BuildContext context) {
     final list = rows;
     return Scaffold(
       appBar: AppBar(title: const Text('الديون')),
@@ -323,7 +334,12 @@ class _ChequesPageState extends State<ChequesPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => NotForWorker.page(
+    db: widget.db,
+    child: Builder(builder: _page),
+  );
+
+  Widget _page(BuildContext context) {
     final list = cheques;
     final today = localDay(DateTime.now());
     return Scaffold(
@@ -412,7 +428,12 @@ class _CashboxPageState extends State<CashboxPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => NotForWorker.page(
+    db: widget.db,
+    child: Builder(builder: _page),
+  );
+
+  Widget _page(BuildContext context) {
     final d = data;
     return Scaffold(
       appBar: AppBar(title: const Text('الصندوق')),

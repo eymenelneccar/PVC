@@ -13,6 +13,7 @@ import '../finance/amount_field.dart';
 import '../../data/quote_repository.dart';
 import '../../documents/order_quote_pdf.dart';
 import '../pricing/pricing_fields.dart';
+import '../owner/worker_gate.dart';
 
 /// Prices a whole order in one quote. The designs are frozen into the quote
 /// when it is issued; later edits never change an issued version.
@@ -222,7 +223,13 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => NotForWorker(
+    db: widget.db,
+    blocked: const WorkerBlockedText(),
+    child: Builder(builder: _section),
+  );
+
+  Widget _section(BuildContext context) {
     final f = fields;
     if (f == null) return Center(child: Text(error ?? 'جارٍ التحميل'));
     final fixed = f['method'] == 'fixed';

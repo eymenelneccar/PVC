@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../data/pricing_models.dart';
 import '../../data/quote_repository.dart';
 import 'pricing_fields.dart';
+import '../owner/worker_gate.dart';
 
 class PricingSettingsPage extends StatefulWidget {
   const PricingSettingsPage({required this.repository, super.key});
@@ -29,7 +30,12 @@ class _PricingSettingsPageState extends State<PricingSettingsPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => NotForWorker.page(
+    db: widget.repository.db,
+    child: Builder(builder: _page),
+  );
+
+  Widget _page(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('إعدادات التسعير')),
     body: fields == null
         ? Center(child: Text(error ?? 'جارٍ التحميل'))

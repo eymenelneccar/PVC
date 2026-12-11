@@ -20,6 +20,10 @@ import '../settings/settings_page.dart';
 import '../stock/stock_pages.dart';
 import '../help/help_widgets.dart';
 import '../help/help_texts.dart';
+import '../owner/owner_pin.dart';
+import '../owner/worker_gate.dart';
+import '../../data/device_settings.dart';
+import '../../data/worker_mode.dart';
 
 /// The start screen (release-plan §4): three large buttons, a few small
 /// links, and today's alerts. Everything else is one step deeper.
@@ -147,6 +151,111 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    final storage = widget.storage;
+    if (storage == null) return ownerHome(context);
+    return WorkerModeBuilder(
+      db: storage.repository.db,
+      builder: (context, worker) => switch (worker) {
+        false => ownerHome(context),
+        true => workerHome(context, storage),
+        null => const Scaffold(
+          body: Center(child: CircularProgressIndicator()),
+        ),
+      },
+    );
+  }
+
+  /// Leaving worker mode needs the owner PIN typed now.
+  Future<void> leaveWorkerMode(AppStorage storage) async {
+    final db = storage.repository.db;
+    OwnerLock.of(db).lock();
+    if (!await requireOwner(context, db)) return;
+    try {
+      await WorkerMode.of(db).disable();
+      await load();
+    } on FormatException catch (e) {
+      toast(e.message);
+    }
+  }
+
+  /// «وضع العامل» (AGENT-016 part 4): the four screens a worker needs and
+  /// nothing with money.
+  Widget workerHome(BuildContext context, AppStorage storage) {
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final buttons = [
+      _BigButton(
+        key: const ValueKey('worker-orders'),
+        icon: Icons.assignment_outlined,
+        label: 'الطلبيات',
+        onPressed: () => open((s) => OrdersPage(storage: s)),
+      ),
+      _BigButton(
+        key: const ValueKey('worker-measurements'),
+        icon: Icons.straighten,
+        label: 'ورقة القياس',
+        onPressed: () => open((s) => MeasurementsPage(storage: s)),
+      ),
+      _BigButton(
+        key: const ValueKey('worker-cuts'),
+        icon: Icons.content_cut,
+        label: 'ورقة القص / وضع المنشار',
+        onPressed: () => open(
+          (s) => CutJobsPage(production: s.production, designs: s.repository),
+        ),
+      ),
+      _BigButton(
+        key: const ValueKey('worker-appointments'),
+        icon: Icons.event_available_outlined,
+        label: 'المواعيد',
+        onPressed: () => open(
+          (s) => AppointmentsPage(db: s.repository.db, clock: widget.clock),
+        ),
+      ),
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('وضع العامل'),
+        actions: [
+          TextButton.icon(
+            key: const ValueKey('worker-exit'),
+            onPressed: () => leaveWorkerMode(storage),
+            icon: const Icon(Icons.lock_open_outlined),
+            label: const Text('خروج'),
+          ),
+        ],
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Text(
+                'هذا الجهاز في وضع العامل. الخروج يحتاج رمز صاحب الورشة.',
+                key: ValueKey('worker-home'),
+              ),
+              const SizedBox(height: 12),
+              if (wide)
+                GridView.count(
+                  crossAxisCount: 2,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 4,
+                  children: buttons,
+                )
+              else
+                for (final b in buttons)
+                  Padding(padding: const EdgeInsets.only(bottom: 12), child: b),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget ownerHome(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 760;
     final big = [
       _BigButton(

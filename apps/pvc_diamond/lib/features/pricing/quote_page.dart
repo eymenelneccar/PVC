@@ -6,6 +6,7 @@ import '../../data/pricing_models.dart';
 import '../finance/amount_field.dart';
 import '../../documents/quote_pdf.dart';
 import 'pricing_fields.dart';
+import '../owner/worker_gate.dart';
 
 class QuotePage extends StatefulWidget {
   const QuotePage({required this.designId, required this.designs, super.key});
@@ -126,7 +127,13 @@ class _QuotePageState extends State<QuotePage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => NotForWorker(
+    db: widget.designs.db,
+    blocked: const WorkerBlockedText(),
+    child: Builder(builder: _section),
+  );
+
+  Widget _section(BuildContext context) {
     final f = fields;
     if (f == null) return Center(child: Text(error ?? 'جارٍ التحميل'));
     return ListView(
