@@ -369,7 +369,10 @@ void main() {
         repo,
         BackupService(repo, Directory('${dir.path}/backups')),
       );
-      expect(storage.exportFolder.path, '${dir.path}/exports');
+      expect(
+        storage.exportFolder.path.replaceAll(r'\', '/'),
+        '${dir.path.replaceAll(r'\', '/')}/exports',
+      );
       await t.runAsync(() async {
         await OwnerLock.of(f.db).setPin('2468');
         OwnerLock.of(f.db).lock();
