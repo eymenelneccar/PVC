@@ -1,3 +1,4 @@
+import 'quote_repository.dart';
 import 'production_repository.dart';
 import 'template_repository.dart';
 import 'package:drift/drift.dart' show Value;
@@ -13,8 +14,8 @@ import 'design_repository.dart';
 
 const backupFormat = 'pvc-diamond-backup';
 
-/// 4 adds saved layout templates. Files of versions 1–3 still restore.
-const backupFormatVersion = 4;
+/// 5 adds immutable issued quotes. Files of versions 1–4 still restore.
+const backupFormatVersion = 5;
 
 /// One backup file on disk.
 class BackupFile {
@@ -54,6 +55,7 @@ class BackupService {
         'catalogue': (await CatalogueRepository(_db).load()).toJson(),
         'production': await ProductionRepository(_db).exportState(),
         'templates': await TemplateRepository(_db).exportRows(),
+        'quotes': await QuoteRepository(_db).exportRows(),
         'designs': [
           for (final r in rows)
             {
@@ -145,6 +147,9 @@ class BackupService {
         });
       }
     }
+    final quotes = version >= 5
+        ? QuoteRepository.parseRows(header['quotes'])
+        : null;
     final ids = <int>{};
     final rows = <SavedDesignsCompanion>[];
     for (final (i, d) in designs.indexed) {
@@ -191,6 +196,7 @@ class BackupService {
       await _db.delete(_db.savedDesigns).go();
       await _db.batch((b) => b.insertAll(_db.savedDesigns, rows));
       if (catalogue != null) await CatalogueRepository(_db).save(catalogue);
+      if (quotes != null) await QuoteRepository(_db).restoreRows(quotes);
       if (production != null) {
         await ProductionRepository(_db).restoreState(production);
       }

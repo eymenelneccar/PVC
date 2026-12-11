@@ -427,6 +427,7 @@ void main() {
         await db.customStatement('DROP TABLE $table');
       }
       if (from == 1) await db.customStatement('DROP TABLE workshop_catalogue');
+      await db.customStatement('DROP TABLE IF EXISTS saved_quotes');
       await db.customStatement('PRAGMA user_version=$from');
       await db.close();
       db = AppDatabase(NativeDatabase(file));

@@ -188,9 +188,9 @@ class _TemplatesPageState extends State<TemplatesPage> {
               ],
             ),
             Text(
-              '${t.columnCount} عمود · ${t.maxRows} صفوف · '
-              '${t.widthMm} × ${t.heightMm} مم',
-              textDirection: TextDirection.ltr,
+              '\u2066${t.columnCount}\u2069 أعمدة · \u2066${t.maxRows}\u2069 صفوف · '
+              '\u2066${t.widthMm} × ${t.heightMm}\u2069 مم',
+              textDirection: TextDirection.rtl,
               style: const TextStyle(color: Palette.muted, fontSize: 13),
             ),
             if (unsupported.isNotEmpty) ...[

@@ -1,3 +1,5 @@
+import '../pricing/pricing_settings_page.dart';
+import '../../data/quote_repository.dart';
 import '../../widgets/decimal_amount.dart';
 import '../designer/design_state.dart' show normalizeDigits;
 import '../../data/production_repository.dart';
@@ -152,6 +154,20 @@ class _WorkshopSettingsPageState extends State<WorkshopSettingsPage> {
           'أدخل الأرقام من إعدادات المنشار والمورد. لا توجد قيم مفترضة.',
         ),
         if (error != null) Text(error!),
+        ListTile(
+          title: const Text('إعدادات التسعير'),
+          leading: const Icon(Icons.payments_outlined),
+          onTap: widget.repository == null
+              ? null
+              : () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => PricingSettingsPage(
+                      repository: QuoteRepository(widget.repository!.db),
+                    ),
+                  ),
+                ),
+        ),
         Wrap(
           spacing: 12,
           children: [

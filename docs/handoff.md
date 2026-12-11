@@ -1935,3 +1935,155 @@ pound + US dollar; no tax for now (optional, off); all three pricing methods.
 ### For the app (Freebuff/Codex)
 - Persist a quote as a snapshot (inputs + rate + result), never recompute an
   issued quote from today's prices. Profit/cost visible to the owner only.
+
+
+## Codex — pricing UI, quote PDF, brand, autosave
+2026-12-07. App integration only; engine/Claude documents/brand originals unchanged.
+
+### Implemented
+- Pricing settings under Workshop settings: SYP (whole new liras) / USD (cents),
+  separate price/cost currencies, user-entered SYP-per-USD rate to three decimals,
+  visible persisted rate-modification date, area/cost-plus/fixed method, optional
+  area minimum, overhead/profit, optional tax off initially, explicit total step
+  or blank/no rounding, validity days, and workshop name/address/phone.
+  Prices/rates/percentages/validity start empty; no financial presets were added.
+- Saved-design production page gains السعر. Current batch prices ONE saved design
+  with its existing quantity plus arbitrary services; customer and quote number
+  are text inputs. The saved design is loaded from SQLite, not unsaved canvas
+  edits. Costs are manual. All price calculations call engine buildQuote through
+  QuoteInput.calculate; PricingException.messageAr is shown verbatim.
+- Owner cost/profit and below-cost warnings are inside the collapsed لصاحب الورشة
+  section. This is UI separation, not a user/permission system. Money formatting
+  is integer-based: grouped whole SYP and two USD decimals.
+- Issuing creates an immutable input+design+result snapshot. Stored results are
+  decoded/checked for invariants, never repriced on read/PDF from today's settings.
+  Selecting تحرير كنسخة جديدة loads its original inputs; issuing inserts v2/v3,
+  preserving old versions. UUID v4 uses Random.secure (no added package).
+  Each quote row has createdAt/updatedAt/deletedAt and a unique root/version pair;
+  soft deletion is supported by the repository. Versions include deleted rows
+  when assigning the next version number.
+- Drift SavedQuotes table, explicit schema 4->5 create-table migration, regenerated
+  database.g.dart. Existing designs/catalogue/stock/templates are retained.
+- Backup format 5 includes quotes (including soft-deleted versions), pricing
+  settings and draft. Restores versions 1..4 remain supported; older backups
+  without quotes leave current quotes intact, consistent with existing template
+  preservation. Restore validates all new data before the safety backup and DB
+  replacement transaction. Library messages now include quote replacement.
+- Quote PDF: workshop/customer/number/version/date/expiry, saved window drawing,
+  width-first LTR dimensions, quantity, unit/line prices, services, discount, tax
+  when enabled, rounding adjustment when requested, total, engine tafqeet and the
+  actually-used exchange rate. No owner cost/profit fields are rendered in print.
+  IBM Plex Arabic is embedded; supplied mono SVG header and neutral window
+  drawing with violet divider follow the print brand. Existing cut-sheet drawing
+  defaults stay unchanged; its renderer is reused with optional monochrome mode.
+- Copied brand app_icon.ico to Windows runner; supplied 48/72/96/144/192 assets to
+  Android mipmaps. App bar uses the supplied PNG logo on a light container.
+  Brand source files were not modified. pubspec adds assets/brand only; NO new
+  package/dependency was added.
+- Autosave: separate draft in workshop_records after 650ms debounce, also flushed
+  on app inactive, with serialized writes. Keeps raw editor input/flags/units,
+  glass specification, full system and saved-design baseline. Startup offers
+  استرجاع / تجاهل; recovering never updates the saved design. Manual Save writes
+  the design and clears/rechecks the draft. Unknown/deleted design IDs recover as
+  an unsaved design. Draft parser checks grid limits, types and opening indexes.
+- Template subtitle uses LTR isolates for each numeric count and width-first
+  dimension run, with RTL paragraph order.
+
+### Changed paths (under apps/pvc_diamond)
+- data/: database.dart/.g.dart, production_repository.dart, backup_service.dart;
+  new pricing_models.dart, quote_repository.dart, draft_repository.dart and
+  draft_validation.dart.
+- features/pricing/: new pricing_fields.dart, pricing_settings_page.dart,
+  quote_page.dart. production/{production_page,workshop_settings_page}.dart;
+  designer/{designer_page,templates_page}.dart; library/saved_designs_page.dart.
+- documents/: new quote_pdf.dart; cut_sheet_pdf.dart exposes shared drawing.
+- assets/brand/, pubspec.yaml, windows/runner/resources/app_icon.ico,
+  android/app/src/main/res/mipmap-*/ic_launcher.png.
+- test/pricing_autosave_test.dart (new); c4_c15_c13_test.dart and
+  production_persistence_test.dart updated to simulate historical schemas by
+  dropping the newly introduced table before setting historical user_version,
+  and to expect backup format 5 / isolated template count text.
+
+### Tests and actual evidence
+- Three methods vs core results, missing-rate core error, integer parsing and
+  grouped currency display; no numeric financial defaults.
+- Immutable v1 after exchange settings change; v2 UUID/root/version, soft delete,
+  v5 backup roundtrip and restoration of v1/v2/v3/v4 fixtures, corrupt quote
+  rejection without replacement.
+- Temporary on-disk v4->v5 migration with existing design, catalogue, offcut,
+  settings and template, all retained and quotes usable afterwards.
+- 390px settings and quote forms, optional tax, persisted rate date, owner fold /
+  below-cost warning, template direction isolates, supplied icon byte equality.
+- Draft test uses a temporary SQLite FILE: edit a saved design, debounce, destroy
+  widget state, CLOSE and REOPEN the database, recover draft, verify saved width
+  is still original, then reject the draft on another startup. No owner DB used.
+- Actual quote PDF generated in build/test-output/quote.pdf; extracted text checks
+  amounts/tafqeet/rate/expiry/width-first size and absence of owner labels.
+  Rendered with PyMuPDF and visually inspected: one page, readable Arabic, mono
+  logo, neutral saved drawing, no clipping or overlaps, no owner information.
+
+### Deliberate simple choices / limits
+- Default currency starts SYP and default method area; these are choices, never
+  prices. Blank total step means no rounding. Quote numbers are manually entered.
+- No multi-design commercial quote editor in this batch; one saved window design
+  plus services per quote. Existing combined manufacturing/glass stays intact.
+- No real Windows application run, owner DB migration, printer, Android build,
+  physical phone, live supplier/customer send, or real power-cut test performed.
+  Windows BUILD success, when recorded below, is not device/runtime verification.
+- Draft debounce leaves a short pre-write interval; lifecycle flush helps normal
+  app switches but is not a guarantee against arbitrary OS/power failure.
+- New schema/backup versions cannot be opened by older app versions. Older backup
+  INPUT formats remain readable by this app. No encryption/sync/auth was added.
+- No commit, push, package additions, owner DB access, or engine source changes.
+
+### Final required checks (literal outputs)
+All commands used C:\src\flutter\bin\dart.bat / flutter.bat, not the other Dart
+on PATH. Run from apps/pvc_diamond except the final engine command.
+- `dart format --set-exit-if-changed lib test`:
+  `Formatted 59 files (0 changed) in 0.39 seconds.` — exit 0.
+- `flutter analyze --no-pub`:
+  `No issues found! (ran in 5.9s)` — exit 0.
+- `flutter test --no-pub`:
+  `00:33 +106: All tests passed!` — `TEST_EXIT=0`.
+- `flutter build windows --release --no-pub`:
+  `Building Windows application...                                    63.6s`
+  `√ Built build\windows\x64\runner\Release\pvc_diamond.exe`
+  `BUILD_EXIT=0`. The executable was built, NOT launched.
+- In packages/pvc_engine, `dart test`:
+  `00:01 +220: All tests passed!` — exit 0. Engine unchanged.
+- `git diff --check`: exit 0 (generated-file LF/CRLF advisory only).
+- Initial test iterations found fixture/scroll/extraction issues, not financial
+  defaults: a missing test variable, raw shaped Arabic extraction needing the
+  existing normalizer, late-built form controls needing centered scroll/unfocus,
+  and checking a collapsed-owner assertion after intentionally expanding it.
+  Those tests were corrected and the entire 106-test suite re-run successfully.
+
+## Claude review + Windows check of Codex pricing/quote/brand/autosave — 2026-12-07
+- Code: schema 4→5 only adds `saved_quotes`; quotes are immutable snapshots
+  with UUID, version, soft delete. Analyze clean, app 106 passed (re-run),
+  release build ok. Engine untouched.
+- Windows, owner DB (copied first): migrated to user_version 5, saved_quotes
+  present; 3 designs, 3 offcuts, 2 cut jobs, 1 template untouched. New logo in
+  the app bar and window icon.
+- Price tab on «طلبية ب»: 15000 SYP/m² × 2.7 m² = 40,500; issuing is refused
+  until workshop data, customer and number are filled; quote row v1 stored;
+  PDF shows logo, workshop, number/version, date + validity, drawing, totals
+  and «فقط أربعون ألفاً وخمسمئة ليرة سورية لا غير».
+
+### Findings for Codex
+1. PDF drops the space after «ر»: «عرض سعررقم», «سعرالوحدة» (also
+   «بالمترالمربع» in the glass PDF). Likely the Arabic shaper collapsing a
+   space after a non-joining letter; fix in the shared PDF text helper and add
+   an extraction/layout test.
+2. Quote PDF repeats «العدد: 1» on two lines; keep one.
+3. Size line prints «1800 × 1500» then «مم» on the right; unit should follow
+   the numbers in reading order («1800 × 1500 مم» read RTL = numbers then مم
+   to their left), as in the glass PDF header.
+4. Validation message «أدخل رقم العرض واسم الزبون وبيانات الورشة» appears as
+   small text above «حساب السعر», far from the empty fields: mark the fields
+   and scroll to the first one.
+5. Price tab is one long form; workshop name/address/phone belong in workshop
+   settings (entered once), not at the top of every quote. To be reworked with
+   the new visual identity.
+- Not exercised on Windows: USD/exchange rate, cost-plus, discount, v2 of a
+  quote, autosave recovery, backup v5 restore, Android icons.

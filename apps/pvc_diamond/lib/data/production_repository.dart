@@ -1,3 +1,5 @@
+import 'draft_validation.dart';
+import 'pricing_models.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'package:drift/drift.dart';
@@ -530,7 +532,11 @@ class ProductionRepository {
       final key = _field<String>(r, 'key');
       if (!keys.add(key)) throw const FormatException('Duplicate record');
       final j = _object(r['value']);
-      if (key == 'settings') {
+      if (key == 'pricing_settings') {
+        validatePricingSettings(readFields(j));
+      } else if (key == 'draft') {
+        validateDraft(j);
+      } else if (key == 'settings') {
         WorkshopSettings.fromJson(j);
       } else if (RegExp(r'^glass:[1-9][0-9]*$').hasMatch(key)) {
         checkedGlassSpec(j['spec']);

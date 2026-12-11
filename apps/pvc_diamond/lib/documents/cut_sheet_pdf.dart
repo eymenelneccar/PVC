@@ -73,7 +73,17 @@ String _piece(CutPiece p) => switch ((p.role, p.axis)) {
 };
 
 /// Paints the shared elevation scene into PDF graphics (y axis flipped).
-void _paintScene(PdfGraphics c, PdfPoint size, ElevationScene scene) {
+void _paintScene(
+  PdfGraphics c,
+  PdfPoint size,
+  ElevationScene scene, {
+  bool monochrome = false,
+}) {
+  PdfColor color(Color value) {
+    final level = (value.r + value.g + value.b) / 3;
+    return monochrome ? PdfColor(level, level, level) : _pdf(value);
+  }
+
   PdfPoint pt(Offset o) => PdfPoint(o.dx, size.y - o.dy);
   void path(List<Offset> pts) {
     final first = pt(pts.first);
@@ -89,14 +99,14 @@ void _paintScene(PdfGraphics c, PdfPoint size, ElevationScene scene) {
     if (p.fill.a > 0) {
       c.saveContext();
       if (p.fill.a < 1) c.setGraphicState(PdfGraphicState(opacity: p.fill.a));
-      c.setFillColor(_pdf(p.fill.withValues(alpha: 1)));
+      c.setFillColor(color(p.fill.withValues(alpha: 1)));
       path(p.points);
       c.fillPath();
       c.restoreContext();
     }
     if (p.stroke case final s?) {
       c
-        ..setStrokeColor(_pdf(s))
+        ..setStrokeColor(color(s))
         ..setLineWidth(p.strokeWidth * 0.6)
         ..setLineJoin(PdfLineJoin.miter);
       path(p.points);
@@ -106,7 +116,7 @@ void _paintScene(PdfGraphics c, PdfPoint size, ElevationScene scene) {
   for (final l in scene.lines) {
     c.saveContext();
     c
-      ..setStrokeColor(_pdf(l.color))
+      ..setStrokeColor(color(l.color))
       ..setLineWidth(l.width * 0.7)
       ..setLineCap(PdfLineCap.round);
     if (l.dashed) c.setLineDashPattern([4, 3]);
@@ -120,7 +130,12 @@ void _paintScene(PdfGraphics c, PdfPoint size, ElevationScene scene) {
   }
 }
 
-pw.Widget _drawing(ResolvedLayout layout, double width, double height) {
+pw.Widget windowDrawingPdf(
+  ResolvedLayout layout,
+  double width,
+  double height, {
+  bool monochrome = false,
+}) {
   final size = Size(width, height);
   final g = WindowGeometry(layout, size);
   final scene = buildElevation(g);
@@ -137,11 +152,13 @@ pw.Widget _drawing(ResolvedLayout layout, double width, double height) {
           child: pw.Container(
             padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 1),
             decoration: pw.BoxDecoration(
-              color: strong ? _primary : PdfColors.white,
+              color: strong
+                  ? (monochrome ? PdfColors.black : _primary)
+                  : PdfColors.white,
               borderRadius: pw.BorderRadius.circular(3),
               border: strong ? null : pw.Border.all(color: _border, width: .6),
             ),
-            child: pw.Text(
+            child: ArText(
               text,
               textDirection: pw.TextDirection.ltr,
               style: pw.TextStyle(
@@ -162,7 +179,7 @@ pw.Widget _drawing(ResolvedLayout layout, double width, double height) {
         pw.CustomPaint(
           size: PdfPoint(width, height),
           painter: (c, s) {
-            _paintScene(c, s, scene);
+            _paintScene(c, s, scene, monochrome: monochrome);
             c
               ..setStrokeColor(dim)
               ..setLineWidth(.5);
@@ -209,6 +226,29 @@ final _arabic = RegExp(r'[؀-ۿ]');
 
 /// Text with no Arabic letters (sizes, angles, counts) is laid out
 /// left-to-right, so "423 × 1302" is never flipped to "1302 × 423".
+/// The PDF library places words by glyph advance only. The final forms of
+/// ر and ز have a tail that runs under the following space, so "سعر رقم"
+/// printed as "سعررقم". A second space after those letters restores the
+/// visible gap (empty words add one space width each in the layout).
+final _tailBeforeSpace = RegExp('([رز]) (?=[^ ])');
+String pdfSpacing(String text) =>
+    text.replaceAllMapped(_tailBeforeSpace, (m) => '${m[1]}  ');
+
+/// [pw.Text] with [pdfSpacing] applied. Use it for all PDF text.
+class ArText extends pw.Text {
+  ArText(
+    String text, {
+    super.style,
+    super.textAlign,
+    super.textDirection,
+    super.softWrap,
+    super.tightBounds,
+    super.textScaleFactor,
+    super.maxLines,
+    super.overflow,
+  }) : super(pdfSpacing(text));
+}
+
 pw.TextDirection directionFor(String text) =>
     _arabic.hasMatch(text) ? pw.TextDirection.rtl : pw.TextDirection.ltr;
 
@@ -219,7 +259,7 @@ pw.Widget _table(
 }) {
   pw.Widget cell(String text, {bool header = false}) => pw.Padding(
     padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-    child: pw.Text(
+    child: ArText(
       text,
       textAlign: pw.TextAlign.center,
       textDirection: directionFor(text),
@@ -259,7 +299,7 @@ pw.Widget _section(String title, pw.Widget child) => pw.Column(
   crossAxisAlignment: pw.CrossAxisAlignment.stretch,
   children: [
     pw.SizedBox(height: 10),
-    pw.Text(
+    ArText(
       title,
       style: pw.TextStyle(
         fontSize: 11,
@@ -283,8 +323,8 @@ pw.Widget _stat(String label, String value) => pw.Expanded(
     child: pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
-        pw.Text(label, style: const pw.TextStyle(fontSize: 7.5, color: _muted)),
-        pw.Text(
+        ArText(label, style: const pw.TextStyle(fontSize: 7.5, color: _muted)),
+        ArText(
           value,
           textDirection: directionFor(value),
           style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
@@ -324,25 +364,25 @@ Future<Uint8List> buildCutSheetPdf(CutSheetData data, PdfFonts fonts) async {
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  pw.Text(
+                  ArText(
                     'ورقة تفصيل',
                     style: const pw.TextStyle(fontSize: 9, color: _muted),
                   ),
-                  pw.Text(
+                  ArText(
                     data.title,
                     style: pw.TextStyle(
                       fontSize: 16,
                       fontWeight: pw.FontWeight.bold,
                     ),
                   ),
-                  pw.Text(
+                  ArText(
                     '${calc.system.systemName} · ${calc.system.version} · ${_date(data.createdAt)}',
                     style: const pw.TextStyle(fontSize: 8.5, color: _muted),
                   ),
                 ],
               ),
             ),
-            pw.Text(
+            ArText(
               'PVC DIAMOND',
               textDirection: pw.TextDirection.ltr,
               style: pw.TextStyle(
@@ -358,12 +398,12 @@ Future<Uint8List> buildCutSheetPdf(CutSheetData data, PdfFonts fonts) async {
       footer: (context) => pw.Row(
         children: [
           pw.Expanded(
-            child: pw.Text(
+            child: ArText(
               'بدون أسعار · الأطوال بالمليمتر · المقاس الخارجي للحلق',
               style: const pw.TextStyle(fontSize: 7.5, color: _muted),
             ),
           ),
-          pw.Text(
+          ArText(
             '${context.pageNumber} / ${context.pagesCount}',
             textDirection: pw.TextDirection.ltr,
             style: const pw.TextStyle(fontSize: 7.5, color: _muted),
@@ -380,7 +420,7 @@ Future<Uint8List> buildCutSheetPdf(CutSheetData data, PdfFonts fonts) async {
               border: pw.Border.all(color: _warn, width: .8),
               borderRadius: pw.BorderRadius.circular(4),
             ),
-            child: pw.Text(
+            child: ArText(
               'تجريبي — غير معتمد للتصنيع. الخصومات من مرجع غير موثّق، وسماحية '
               'اللحام وزاوية الضلفة افتراضات. طابق الكتالوج وقصّاً فعلياً قبل الاعتماد.',
               style: pw.TextStyle(
@@ -391,7 +431,7 @@ Future<Uint8List> buildCutSheetPdf(CutSheetData data, PdfFonts fonts) async {
             ),
           ),
         pw.SizedBox(height: 8),
-        pw.Center(child: _drawing(layout, 520, 270)),
+        pw.Center(child: windowDrawingPdf(layout, 520, 270)),
         pw.SizedBox(height: 6),
         pw.Row(
           children: [
@@ -489,7 +529,7 @@ Future<Uint8List> buildCutSheetPdf(CutSheetData data, PdfFonts fonts) async {
         if (calc.notCalculated.isNotEmpty)
           _section(
             'غير محسوب في هذه الورقة',
-            pw.Text(
+            ArText(
               calc.notCalculated.map(materialLabel).join(' · '),
               style: const pw.TextStyle(fontSize: 8.5, color: _muted),
             ),

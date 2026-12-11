@@ -32,7 +32,26 @@ class LayoutTemplates extends Table {
   DateTimeColumn get updatedAt => dateTime()();
 }
 
-@DriftDatabase(tables: [SavedDesigns, LayoutTemplates])
+/// Immutable issued quote versions; only soft deletion is mutable.
+class SavedQuotes extends Table {
+  TextColumn get id => text()();
+  TextColumn get rootId => text()();
+  IntColumn get version => integer()();
+  IntColumn get designId => integer()();
+  TextColumn get inputJson => text()();
+  TextColumn get resultJson => text()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+  @override
+  Set<Column> get primaryKey => {id};
+  @override
+  List<Set<Column>> get uniqueKeys => [
+    {rootId, version},
+  ];
+}
+
+@DriftDatabase(tables: [SavedDesigns, LayoutTemplates, SavedQuotes])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
@@ -42,7 +61,7 @@ class AppDatabase extends _$AppDatabase {
 
   /// Bump with a written migration step for every schema change.
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -54,7 +73,7 @@ class AppDatabase extends _$AppDatabase {
       await _createProductionTables();
     },
     onUpgrade: (m, from, to) async {
-      if (from < 1 || to > 4 || from >= to) {
+      if (from < 1 || to > 5 || from >= to) {
         throw UnsupportedError('No migration from schema $from to $to.');
       }
       if (from < 2 && to >= 2) {
@@ -64,6 +83,7 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 3 && to >= 3) await _createProductionTables();
       if (from < 4 && to >= 4) await m.createTable(layoutTemplates);
+      if (from < 5 && to >= 5) await m.createTable(savedQuotes);
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');

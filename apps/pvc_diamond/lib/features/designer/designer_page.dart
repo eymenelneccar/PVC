@@ -1,3 +1,5 @@
+import 'dart:async';
+import '../../data/draft_repository.dart';
 import '../production/production_page.dart';
 import '../../data/catalogue_repository.dart';
 import '../../data/template_repository.dart';
@@ -59,6 +61,11 @@ class _DesignerPageState extends State<DesignerPage> {
   String? _savedTitle;
   String? _savedJson;
   bool _saving = false;
+  Timer? _draftTimer;
+  Future<void> _draftWrites = Future.value();
+  bool _recoveringDraft = true;
+  late final AppLifecycleListener _lifecycle;
+
   SystemDefinition _activeSystem = experimentalAtlantik750;
   SystemDefinition _preferredSystem = experimentalAtlantik750;
   bool _preferenceReady = false;
@@ -71,6 +78,7 @@ class _DesignerPageState extends State<DesignerPage> {
     _applyPreset(layoutPresets.first, notify: false);
     _savedJson = _designJson(_resolve());
     _historyCurrent = _captureEditor();
+    _lifecycle = AppLifecycleListener(onInactive: () => _flushDraft());
     _restorePreference();
   }
 
@@ -84,7 +92,9 @@ class _DesignerPageState extends State<DesignerPage> {
         _savedJson = _designJson(_resolve());
         _preferenceReady = true;
       });
+      await _checkDraft();
     } catch (_) {
+      _recoveringDraft = false;
       if (mounted) {
         setState(() {
           _preferenceReady = true;
@@ -94,8 +104,109 @@ class _DesignerPageState extends State<DesignerPage> {
     }
   }
 
+  void _scheduleDraft() {
+    if (_recoveringDraft || widget.storage == null) return;
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 650), _flushDraft);
+  }
+
+  Future<void> _flushDraft() {
+    if (_recoveringDraft || widget.storage == null || !mounted) {
+      return Future.value();
+    }
+    _draftTimer?.cancel();
+    final repo = DraftRepository(widget.storage!.repository.db);
+    final dirty = _isDirty(_resolve());
+    final data = <String, Object?>{
+      'editor': _captureEditor(),
+      'system': systemDefinitionToJson(_activeSystem),
+      'savedId': _savedId,
+      'savedTitle': _savedTitle,
+      'savedJson': _savedJson ?? '',
+      'editedAt': DateTime.now().toUtc().toIso8601String(),
+    };
+    _draftWrites = _draftWrites
+        .then((_) async {
+          if (dirty) {
+            await repo.write(data);
+          } else {
+            await repo.clear();
+          }
+        })
+        .catchError((Object _) {
+          if (mounted) {
+            _toast('تعذّر حفظ المسودة تلقائياً. احفظ التصميم يدوياً.');
+          }
+        });
+    return _draftWrites;
+  }
+
+  Future<void> _checkDraft() async {
+    final storage = widget.storage;
+    if (storage == null) {
+      _recoveringDraft = false;
+      return;
+    }
+    final repo = DraftRepository(storage.repository.db);
+    try {
+      final data = await repo.read();
+      if (!mounted) return;
+      if (data != null) {
+        validateDraft(data);
+        final recover = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => AlertDialog(
+            title: const Text('وُجدت مسودة غير محفوظة'),
+            content: const Text(
+              'يمكن استرجاعها دون استبدال التصميم المحفوظ حتى تضغط حفظ.',
+            ),
+            actions: [
+              TextButton(
+                key: const ValueKey('discard-draft'),
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('تجاهل'),
+              ),
+              FilledButton(
+                key: const ValueKey('recover-draft'),
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('استرجاع'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted) return;
+        if (recover == true) {
+          var savedId = data['savedId'] as int?;
+          if (savedId != null &&
+              !(await storage.repository.list()).any((d) => d.id == savedId)) {
+            savedId = null;
+          }
+          if (!mounted) return;
+          setState(() {
+            _activeSystem = systemDefinitionFromJson(
+              Map<String, Object?>.from(data['system'] as Map),
+            );
+            _restoreEditor(data['editor'] as String);
+            _savedId = savedId;
+            _savedTitle = data['savedTitle'] as String?;
+            _savedJson = data['savedJson'] as String;
+            _clearHistory();
+          });
+        } else {
+          await repo.clear();
+        }
+      }
+    } catch (_) {
+      if (mounted) _toast('تعذّر قراءة المسودة؛ لم يتغيّر التصميم المحفوظ.');
+    }
+    _recoveringDraft = false;
+  }
+
   @override
   void dispose() {
+    _draftTimer?.cancel();
+    _lifecycle.dispose();
     _drawingFocus.dispose();
     _glassSpec.dispose();
     _width.dispose();
@@ -222,6 +333,7 @@ class _DesignerPageState extends State<DesignerPage> {
       to.add(_captureEditor());
       _restoreEditor(from.removeLast());
     });
+    _scheduleDraft();
   }
 
   void _typed([EditableSpan? span]) {
@@ -230,6 +342,7 @@ class _DesignerPageState extends State<DesignerPage> {
       if (span != null) span.entered = true;
       _historyCurrent = _captureEditor();
     });
+    _scheduleDraft();
   }
 
   KeyEventResult _drawingKey(FocusNode node, KeyEvent event) {
@@ -305,6 +418,7 @@ class _DesignerPageState extends State<DesignerPage> {
       _selected = (col, r.clamp(0, _columns[col].rows.length - 1));
       _historyCurrent = _captureEditor();
     });
+    _scheduleDraft();
   }
 
   void _replaceColumns(List<EditableColumn> next) {
@@ -429,6 +543,8 @@ class _DesignerPageState extends State<DesignerPage> {
         _savedTitle = title;
         _savedJson = _designJson(layout, glassSpec: savedGlassSpec);
       });
+      await _flushDraft();
+      if (!mounted) return;
       _toast(
         snapshot.result == null
             ? 'تم الحفظ (بدون حساب: هذا النظام لا يدعم التصميم بعد)'
@@ -628,6 +744,7 @@ class _DesignerPageState extends State<DesignerPage> {
   void _dragEnd([Object? _]) => setState(() {
     _drag = null;
     _historyCurrent = _captureEditor();
+    _scheduleDraft();
   });
 
   void _tap(TapUpDetails d) {
@@ -933,13 +1050,15 @@ class _DesignerPageState extends State<DesignerPage> {
             Container(
               padding: const EdgeInsets.all(7),
               decoration: BoxDecoration(
-                color: Palette.primary,
+                color: Palette.surface,
+                border: Border.all(color: Palette.border),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(
-                Icons.diamond_outlined,
-                color: Colors.white,
-                size: 20,
+              child: Image.asset(
+                'assets/brand/logo-1024.png',
+                width: 26,
+                height: 26,
+                semanticLabel: 'شعار PVC DIAMOND',
               ),
             ),
             const SizedBox(width: 12),
@@ -1025,6 +1144,7 @@ class _DesignerPageState extends State<DesignerPage> {
                         _savedJson = _designJson(_resolve());
                       }
                     });
+                    _scheduleDraft();
                   }
                 } catch (_) {
                   if (mounted) _toast('تعذّر حفظ اختيار النظام. أعد المحاولة.');

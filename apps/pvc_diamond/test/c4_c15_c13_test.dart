@@ -222,6 +222,7 @@ void main() {
       );
       final before = jsonEncode(await production.exportState());
       await db.customStatement('DROP TABLE layout_templates');
+      await db.customStatement('DROP TABLE IF EXISTS saved_quotes');
       await db.customStatement('PRAGMA user_version=3');
       await db.close();
 
@@ -251,7 +252,7 @@ void main() {
     final f = await backups.create();
     final doc =
         jsonDecode(await File(f.path).readAsString()) as Map<String, Object?>;
-    expect(doc['version'], 4);
+    expect(doc['version'], 5);
     expect((doc['templates'] as List).length, 1);
 
     await templates.delete(id);
@@ -393,7 +394,7 @@ void main() {
     await t.tap(key('templates'));
     await settle(t);
     expect(find.text('قالب الورشة'), findsOneWidget);
-    expect(find.textContaining('1 عمود'), findsOneWidget);
+    expect(find.textContaining('\u20661\u2069 أعمدة'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 

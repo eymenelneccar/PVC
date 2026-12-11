@@ -1,3 +1,4 @@
+import '../pricing/quote_page.dart';
 import 'dart:convert';
 import '../../data/production_repository.dart';
 import '../../widgets/decimal_amount.dart';
@@ -447,7 +448,7 @@ class _ProductionPageState extends State<ProductionPage> {
       });
     }
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('التصنيع'),
@@ -475,6 +476,7 @@ class _ProductionPageState extends State<ProductionPage> {
               Tab(text: 'شراء'),
               Tab(text: 'قص'),
               Tab(text: 'زجاج'),
+              Tab(text: 'السعر'),
             ],
           ),
         ),
@@ -668,6 +670,14 @@ class _ProductionPageState extends State<ProductionPage> {
               ], minimumChargeableAreaMm2: s.minimumGlassAreaMm2),
               minimumSource: s.minimumGlassAreaSource,
             ),
+            widget.currentSavedId == null
+                ? const Center(
+                    child: Text('احفظ التصميم أولاً لإعداد عرض السعر.'),
+                  )
+                : QuotePage(
+                    designId: widget.currentSavedId!,
+                    designs: widget.designRepository,
+                  ),
           ],
         ),
       ),

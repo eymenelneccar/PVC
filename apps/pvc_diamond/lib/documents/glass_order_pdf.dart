@@ -2,7 +2,7 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:pvc_engine/pvc_engine.dart';
-import 'cut_sheet_pdf.dart' show PdfFonts, directionFor;
+import 'cut_sheet_pdf.dart' show ArText, PdfFonts, directionFor;
 
 // Round exact integer mm² to three m² decimals without binary-float ties.
 String glassArea(int mm2) {
@@ -12,7 +12,7 @@ String glassArea(int mm2) {
 
 pw.Widget _cell(String text, {bool header = false}) => pw.Padding(
   padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-  child: pw.Text(
+  child: ArText(
     text,
     textAlign: pw.TextAlign.center,
     // Sizes and areas are numbers: LTR keeps «1002 × 1302» width first.
@@ -55,29 +55,29 @@ Future<Uint8List> buildGlassOrderPdf(
       textDirection: pw.TextDirection.rtl,
       margin: const pw.EdgeInsets.all(28),
       build: (_) => [
-        pw.Text(
+        ArText(
           'PVC DIAMOND',
           textDirection: pw.TextDirection.ltr,
           style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
         ),
-        pw.Text(
+        ArText(
           'طلبية الزجاج للمصنع',
           style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold),
         ),
-        pw.Text('تجريبي — راجع المقاسات ومواصفات الزجاج قبل التصنيع.'),
-        pw.Text(
+        ArText('تجريبي — راجع المقاسات ومواصفات الزجاج قبل التصنيع.'),
+        ArText(
           'المقاسات بالمليمتر: العرض × الارتفاع. اتجاه الألواح محفوظ ولا تُدار.',
         ),
-        pw.Text(
+        ArText(
           'المساحات بالمتر المربع مقربة إلى 3 منازل عشرية (نصف لأعلى) من مساحة صحيحة بالمليمتر المربع.',
         ),
         if (order.minimumChargeableAreaMm2 != null)
-          pw.Text(
+          ArText(
             'الحد الأدنى للوح: ${glassArea(order.minimumChargeableAreaMm2!)} م² · المصدر: $minimumSource',
           ),
         for (final group in order.groups) ...[
           pw.SizedBox(height: 12),
-          pw.Text(
+          ArText(
             group.spec,
             style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold),
           ),
@@ -100,12 +100,12 @@ Future<Uint8List> buildGlassOrderPdf(
                 ],
             ],
           ),
-          pw.Text(
+          ArText(
             'إجمالي النوع: ${group.panes} لوح · ${glassArea(group.totalAreaMm2)} م² فعلي · ${glassArea(group.chargeableAreaMm2)} م² محتسب',
           ),
         ],
         pw.SizedBox(height: 12),
-        pw.Text(
+        ArText(
           'الإجمالي: ${order.panes} لوح · ${glassArea(order.totalAreaMm2)} م² فعلي · ${glassArea(order.chargeableAreaMm2)} م² محتسب',
         ),
       ],
