@@ -235,7 +235,11 @@ class _OrderPageState extends State<OrderPage> {
     try {
       final first = lines.first;
       final (title, snapshot) = await designs.load(first.designId);
-      final calc = calculateGridWindow(snapshot.design, snapshot.system);
+      final calc = calculateGridWindow(
+        snapshot.design,
+        snapshot.system,
+        formulas: snapshot.formulas,
+      );
       if (!mounted) return;
       await Navigator.push(
         context,

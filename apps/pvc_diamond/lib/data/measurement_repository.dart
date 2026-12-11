@@ -13,6 +13,7 @@ import '../features/designer/design_state.dart'
         maxDimensionMm,
         maxQuantity,
         splitByFractions;
+import 'catalogue_repository.dart';
 import 'database.dart';
 import 'design_repository.dart';
 import 'device_settings.dart';
@@ -658,7 +659,11 @@ class MeasurementRepository {
   /// The design of one line at its frame size, from the layout matching its
   /// opening type, in [system]. Throws [EngineRejection] when the engine
   /// cannot build it.
-  static DesignSnapshot designFor(MeasurementLine l, SystemDefinition system) {
+  static DesignSnapshot designFor(
+    MeasurementLine l,
+    SystemDefinition system, {
+    FormulaSet? formulas,
+  }) {
     final preset = layoutPresets.firstWhere((p) => p.label == l.openingType);
     final widths = splitByFractions(l.frameWidthMm, [
       for (final c in preset.columns) c.$1,
@@ -681,7 +686,7 @@ class MeasurementRepository {
           ),
       ],
     );
-    return DesignSnapshot.calculate(design, system);
+    return DesignSnapshot.calculate(design, system, formulas: formulas);
   }
 
   /// Creates the order (or uses the linked one) and one saved design per
@@ -693,6 +698,12 @@ class MeasurementRepository {
     required SystemDefinition system,
     String orderTitle = '',
   }) async {
+    final FormulaSet? formulas;
+    try {
+      formulas = await CatalogueRepository(db).formulasFor(system.reference);
+    } on FormulaSetException catch (e) {
+      throw FormatException(e.messageAr);
+    }
     final (orderId, created, already, skipped) = await db.transaction(() async {
       final s = await sheet(id);
       if (!s.isFinal) {
@@ -731,7 +742,7 @@ class MeasurementRepository {
           continue;
         }
         try {
-          final snapshot = designFor(l, system);
+          final snapshot = designFor(l, system, formulas: formulas);
           final title = [
             if (l.location.isNotEmpty) l.location,
             l.openingType,
@@ -748,6 +759,9 @@ class MeasurementRepository {
                 ? 'نوع الفتح غير مدعوم في النظام المختار'
                 : 'المقاس لا يُبنى في النظام المختار',
           ));
+          lines.add(l.withDesign(null));
+        } on FormulaRejection catch (e) {
+          skipped.add((i + 1, l.location, e.messageAr));
           lines.add(l.withDesign(null));
         }
       }

@@ -90,6 +90,11 @@ class _DesignerPageState extends State<DesignerPage> {
 
   SystemDefinition _activeSystem = experimentalAtlantik750;
   SystemDefinition _preferredSystem = experimentalAtlantik750;
+
+  /// Authored formulas of the active catalogue version (W1.5); null means
+  /// the system's fixed numbers.
+  FormulaSet? _activeFormulas;
+  FormulaSet? _preferredFormulas;
   bool _preferenceReady = false;
   bool _preferenceLoadFailed = false;
   SystemReference get sampleSystem => _activeSystem.reference;
@@ -107,10 +112,13 @@ class _DesignerPageState extends State<DesignerPage> {
   Future<void> _restorePreference() async {
     try {
       final preferred = await widget.storage?.production.preferredSystem();
+      final formulas = preferred == null ? null : await _formulasOf(preferred);
       if (!mounted) return;
       setState(() {
         _preferredSystem = preferred ?? experimentalAtlantik750;
         _activeSystem = _preferredSystem;
+        _preferredFormulas = formulas;
+        _activeFormulas = formulas;
         _savedJson = _designJson(_resolve());
         _preferenceReady = true;
       });
@@ -129,6 +137,27 @@ class _DesignerPageState extends State<DesignerPage> {
       }
     }
   }
+
+  /// Formulas saved in the catalogue for [system]'s version. A broken set
+  /// (two formulas for one target) is reported and the fixed numbers apply.
+  Future<FormulaSet?> _formulasOf(SystemDefinition system) async {
+    final storage = widget.storage;
+    if (storage == null) return null;
+    try {
+      return await CatalogueRepository(
+        storage.repository.db,
+      ).formulasFor(system.reference);
+    } on FormulaSetException catch (e) {
+      _toast('${e.messageAr} يُحسب بالأرقام الثابتة.');
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool _sameVersion(SystemDefinition a, SystemDefinition b) =>
+      a.reference.id == b.reference.id &&
+      a.reference.version == b.reference.version;
 
   void _scheduleDraft() {
     if (_recoveringDraft ||
@@ -153,6 +182,7 @@ class _DesignerPageState extends State<DesignerPage> {
     final data = <String, Object?>{
       'editor': _captureEditor(),
       'system': systemDefinitionToJson(_activeSystem),
+      if (_activeFormulas case final f?) 'formulas': f.toJson(),
       'savedId': _savedId,
       'savedTitle': _savedTitle,
       'savedJson': _savedJson ?? '',
@@ -220,6 +250,9 @@ class _DesignerPageState extends State<DesignerPage> {
             _activeSystem = systemDefinitionFromJson(
               Map<String, Object?>.from(data['system'] as Map),
             );
+            _activeFormulas = data['formulas'] == null
+                ? null
+                : FormulaSet.fromJson(data['formulas']);
             _restoreEditor(data['editor'] as String);
             _savedId = savedId;
             _savedTitle = data['savedTitle'] as String?;
@@ -541,8 +574,13 @@ class _DesignerPageState extends State<DesignerPage> {
     final design = layout.toDesign(sampleSystem);
     DesignSnapshot snapshot;
     try {
-      snapshot = DesignSnapshot.calculate(design, _activeSystem);
-    } on EngineRejection {
+      snapshot = DesignSnapshot.calculate(
+        design,
+        _activeSystem,
+        formulas: _activeFormulas,
+      );
+    } on Exception catch (e) {
+      if (e is! EngineRejection && e is! FormulaRejection) rethrow;
       // Keep the design even when this system cannot calculate it yet.
       snapshot = DesignSnapshot(design: design, system: _activeSystem);
     }
@@ -670,6 +708,7 @@ class _DesignerPageState extends State<DesignerPage> {
     if (!mounted) return;
     final d = snapshot.design;
     _activeSystem = snapshot.system;
+    _activeFormulas = snapshot.formulas;
     _edit(() {
       _glassSpec.text = glassSpec;
       _width.text = formatLength(d.widthMm);
@@ -705,7 +744,14 @@ class _DesignerPageState extends State<DesignerPage> {
     }
     final GridWindowCalculation calc;
     try {
-      calc = calculateGridWindow(layout.toDesign(sampleSystem), _activeSystem);
+      calc = calculateGridWindow(
+        layout.toDesign(sampleSystem),
+        _activeSystem,
+        formulas: _activeFormulas,
+      );
+    } on FormulaRejection catch (e) {
+      _toast('لا يمكن إصدار ورقة تفصيل: ${e.messageAr}');
+      return;
     } on EngineRejection {
       _toast('لا يمكن إصدار ورقة تفصيل: هذا التصميم غير محسوب بهذا النظام.');
       return;
@@ -728,6 +774,7 @@ class _DesignerPageState extends State<DesignerPage> {
   Future<void> _newDesign() async {
     if (!await _confirmDiscard() || !mounted) return;
     _activeSystem = _preferredSystem;
+    _activeFormulas = _preferredFormulas;
     _reset();
     setState(() {
       _savedId = null;
@@ -1149,6 +1196,7 @@ class _DesignerPageState extends State<DesignerPage> {
                 final calc = calculateGridWindow(
                   layout.toDesign(sampleSystem),
                   _activeSystem,
+                  formulas: _activeFormulas,
                 );
                 Navigator.push(
                   context,
@@ -1165,6 +1213,8 @@ class _DesignerPageState extends State<DesignerPage> {
                     ),
                   ),
                 );
+              } on FormulaRejection catch (e) {
+                _toast(e.messageAr);
               } on EngineRejection {
                 _toast('التصميم غير محسوب؛ راجع المقاسات والنظام.');
               }
@@ -1190,6 +1240,20 @@ class _DesignerPageState extends State<DesignerPage> {
                   ),
                 ),
               );
+              if (!mounted) return;
+              // Formulas may have been edited in the catalogue even when no
+              // other system was chosen: always read them again.
+              final formulas = await _formulasOf(selected ?? _activeSystem);
+              if (!mounted) return;
+              if (selected == null) {
+                setState(() {
+                  _activeFormulas = formulas;
+                  if (_sameVersion(_preferredSystem, _activeSystem)) {
+                    _preferredFormulas = formulas;
+                  }
+                });
+                _scheduleDraft();
+              }
               if (selected != null && mounted) {
                 try {
                   await storage.production.chooseSystem(selected);
@@ -1198,6 +1262,8 @@ class _DesignerPageState extends State<DesignerPage> {
                       _preferredSystem = selected;
                       _preferenceLoadFailed = false;
                       _activeSystem = selected;
+                      _preferredFormulas = formulas;
+                      _activeFormulas = formulas;
                       if (pristineNew) {
                         _savedJson = _designJson(_resolve());
                       }
@@ -1438,6 +1504,7 @@ class _DesignerPageState extends State<DesignerPage> {
     return CalculationPanel(
       design: layout.toDesign(sampleSystem),
       system: _activeSystem,
+      formulas: _activeFormulas,
     );
   }
 
@@ -1972,8 +2039,11 @@ class _DesignerPageState extends State<DesignerPage> {
       final calc = calculateGridWindow(
         layout.toDesign(sampleSystem),
         _activeSystem,
+        formulas: _activeFormulas,
       );
       cell = calc.cells.firstWhere((x) => x.column == c && x.row == r);
+    } on FormulaRejection catch (e) {
+      problem = e.messageAr;
     } on EngineRejection {
       problem = 'لا يمكن حساب هذا التصميم بهذا النظام.';
     }

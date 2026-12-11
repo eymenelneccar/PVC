@@ -3550,8 +3550,8 @@ snapshots that carry formulas; that is a contract decision for review.
 
 ## W1.5 visual formula editor — 2026-12-12 (Claude, branch claude/formula-editor)
 
-Status: implemented and tested on branch `claude/formula-editor`. Not merged.
-Codex must test on Windows before merge (owner rule 2026-12-11).
+Status: merged into main 2026-12-12 (owner decision 2026-12-12: Codex is
+out of the loop; Claude verifies on Windows and merges).
 
 ### What it does
 - New screen `FormulaEditorPage` (catalogue → system card → «محرر المعادلات»,
@@ -3599,8 +3599,37 @@ Codex must test on Windows before merge (owner rule 2026-12-11).
   on save.
 - Editing the fixed deductions (`FormulaEditor`, «تعديل المعادلات») is still
   not checked against examples on save.
-- **Saved formulas still do not drive the designer.** The designer keeps a
-  `SystemDefinition` only. Next step: carry the version's `FormulaSet` with
-  the chosen system and call `calculateGridWindow(..., formulas:)` /
-  `DesignSnapshot.calculate(..., formulas:)`, show `FormulaRejection.messageAr`
-  and `formulaTrace.notesAr` (see the CLAUDE-015 notes above).
+
+### Formulas now drive the calculation (same branch, second commit)
+- `CatalogueRepository.formulasFor(ref)` gives the `FormulaSet` of the
+  catalogue version behind a system (null = fixed numbers; lab
+  experiments ignored).
+- Designer: keeps `_activeFormulas` beside `_activeSystem`. Read on start
+  (preferred system), after every return from the catalogue (even with no
+  new choice, because formulas may have been edited), from a saved snapshot
+  (`snapshot.formulas`) and from the draft (`formulas` key, only when set).
+  Used by the calculation panel, the cell info, the cut sheet, production
+  and save (`DesignSnapshot.calculate(..., formulas:)`).
+- `CalculationPanel(formulas:)`: `FormulaRejection` shows its `messageAr`;
+  the assumptions card lists `formulaTrace.notesAr`.
+- Orders and production recalculate saved designs with `snapshot.formulas`.
+- Measurement conversion looks up the chosen system's formulas; a line a
+  formula rejects is skipped with the formula's Arabic message.
+- A broken set (two formulas for one target, possible only from data saved
+  before this branch) shows a toast and falls back to fixed numbers in the
+  designer; conversion refuses with the message.
+- Saved designs keep the formulas they were calculated with. Editing a
+  formula later does not change saved designs until they are opened and
+  saved again (the snapshot rule from CLAUDE-015).
+
+### Checks (final)
+- Engine: 408 passed. App: analyze clean, 253 passed, 4 skipped.
+- `flutter build windows --release` succeeded; the exe started, showed the
+  «PVC DIAMOND» window and responded (process-level check only; screens
+  were not clicked through by hand). No Android/iOS device run.
+- Added `apps/pvc_diamond/test/formulas_drive_designer_test.dart` (5 tests).
+
+### Next
+- W1.4 version compatibility on sync (W4.14) before devices share
+  snapshots with formulas.
+- W1.6 conditional accessory rules.

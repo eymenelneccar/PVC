@@ -131,7 +131,11 @@ class _ProductionPageState extends State<ProductionPage> {
         specs['$title (#$id)'] = await repository.glassSpec(id);
         list.add((
           '$title (#$id)',
-          calculateGridWindow(snapshot.design, snapshot.system),
+          calculateGridWindow(
+            snapshot.design,
+            snapshot.system,
+            formulas: snapshot.formulas,
+          ),
         ));
       }
 
@@ -179,7 +183,11 @@ class _ProductionPageState extends State<ProductionPage> {
         specs['$title (#$id)'] = await repository.glassSpec(id);
         list.add((
           '$title (#$id)',
-          calculateGridWindow(snapshot.design, snapshot.system),
+          calculateGridWindow(
+            snapshot.design,
+            snapshot.system,
+            formulas: snapshot.formulas,
+          ),
         ));
       }
       if (widget.currentSavedId != null) {

@@ -5,16 +5,37 @@ import '../../app/theme.dart';
 
 /// Experimental output only. No export/production action until data is approved.
 class CalculationPanel extends StatelessWidget {
-  const CalculationPanel({required this.design, this.system, super.key});
+  const CalculationPanel({
+    required this.design,
+    this.system,
+    this.formulas,
+    super.key,
+  });
 
   final GridWindowDesign design;
   final SystemDefinition? system;
+
+  /// Authored formulas of the system version; null = fixed numbers.
+  final FormulaSet? formulas;
 
   @override
   Widget build(BuildContext context) {
     final GridWindowCalculation result;
     try {
-      result = calculateGridWindow(design, system ?? experimentalAtlantik750);
+      result = calculateGridWindow(
+        design,
+        system ?? experimentalAtlantik750,
+        formulas: formulas,
+      );
+    } on FormulaRejection catch (error) {
+      return _Notice(
+        key: const ValueKey('calculation-error'),
+        icon: Icons.functions,
+        color: Palette.danger,
+        background: Palette.dangerSoft,
+        title: 'لم تُحسب أي قطع: معادلة النظام رفضت التصميم',
+        message: error.messageAr,
+      );
     } on EngineRejection catch (error) {
       return _Notice(
         key: const ValueKey('calculation-error'),
@@ -295,6 +316,15 @@ class CalculationPanel extends StatelessWidget {
             style: TextStyle(fontWeight: FontWeight.w700),
           ),
           for (final m in r.notCalculated) Text('• ${materialLabel(m)}'),
+          if (r.formulaTrace case final trace?) ...[
+            const SizedBox(height: 10),
+            const Text(
+              'معادلات النظام المستعملة:',
+              key: ValueKey('formula-trace'),
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            for (final n in trace.notesAr) Text('• $n'),
+          ],
           const SizedBox(height: 10),
           const Text(
             'الخصومات من خطة تطبيق ورش PVC، صفحة 12. سماحية اللحام (0 مم) وزاوية الضلفة (45°) افتراضان مؤقتان؛ الصفحة 14 تذكر 2–3 مم كسؤال مفتوح. وصلات القواطع وفاقد المنشار غير محسوبة. يلزم مطابقة الكتالوج وقصّ فعلي قبل الاعتماد.',

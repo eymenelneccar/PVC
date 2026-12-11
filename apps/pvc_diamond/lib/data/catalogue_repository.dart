@@ -17,6 +17,17 @@ class CatalogueRepository {
     );
   }
 
+  /// The authored formulas of the catalogue version behind [ref], ready to
+  /// drive a calculation (W1.5). Null when the version is not in the
+  /// catalogue or has no calculation formulas, so the fixed numbers apply.
+  /// Throws [FormulaSetException] when two formulas claim one target.
+  Future<FormulaSet?> formulasFor(SystemReference ref) async {
+    final version = (await load()).system(ref.id, ref.version);
+    if (version == null) return null;
+    final set = FormulaSet.fromSystemFormulas(version.formulas);
+    return set.isEmpty ? null : set;
+  }
+
   Future<void> save(WorkshopCatalogue catalogue) async {
     final text = jsonEncode(catalogue.toJson());
     WorkshopCatalogue.fromJson(jsonDecode(text) as Map<String, Object?>);
