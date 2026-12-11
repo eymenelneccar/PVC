@@ -3547,3 +3547,60 @@ snapshots that carry formulas; that is a contract decision for review.
 - The editor (W1.5) can run `compareGoldenCase(case, formulas: set)` for
   each golden case of the system before saving, and refuse to save when
   any case does not match.
+
+## W1.5 visual formula editor — 2026-12-12 (Claude, branch claude/formula-editor)
+
+Status: implemented and tested on branch `claude/formula-editor`. Not merged.
+Codex must test on Windows before merge (owner rule 2026-12-11).
+
+### What it does
+- New screen `FormulaEditorPage` (catalogue → system card → «محرر المعادلات»,
+  owner PIN as before). A two-cell window drawing with one colour per
+  calculation target: fixed glass (green), mullion (orange), sash (blue),
+  sash glass (cyan), and a cut-length chip (purple). Tap a piece or its
+  legend row to edit that target's formula; the same colour marks its
+  variable chips.
+- Each keystroke checks the formula against every example of that target in
+  the version (`GoldenExample`), row by row: inputs, expected, result, ✓/✗.
+- **No save when an example fails** (the W1.5 «done when»). The save button
+  is disabled, and the data layer refuses again on a fresh load
+  (`putCheckedFormula` throws `FormulaSaveRefused`).
+- One formula per target: saving replaces the target's previous formula and
+  bumps `formulaVersion`. «حذف المعادلة» returns the target to fixed numbers.
+- Approved versions are read-only here (existing frozen-version rule).
+- The catalogue button no longer opens `ExpressionSandbox(onSave:)`, which
+  saved without checks. The sandbox itself (lab, no save) is unchanged.
+
+### Files
+- Added `packages/pvc_engine/lib/src/formula_editing.dart`: `checkFormulaSave`,
+  `FormulaSaveCheck`, `FormulaSaveRefused`, extension
+  `WorkshopCatalogue.putCheckedFormula`. Exported from `pvc_engine.dart`.
+- Added `packages/pvc_engine/test/formula_editing_test.dart` (7 tests).
+- Added `apps/pvc_diamond/lib/features/catalogue/formula_editor_page.dart`.
+- Added `apps/pvc_diamond/test/formula_editor_page_test.dart` (5 tests,
+  including a 360 px wide screen without overflow).
+- Changed `apps/pvc_diamond/lib/features/catalogue/catalogue_page.dart`
+  (button target and label).
+- Contract `models.dart` unchanged; catalogue JSON format unchanged.
+
+### Checks (Flutter 3.44.8 bundled Dart)
+- Engine: format clean, analyze no issues, 408 tests passed.
+- App: format clean, flutter analyze no issues, 248 passed, 4 skipped.
+- Not run on Windows/Android devices. Not reviewed by Codex.
+
+### Assumptions / limits
+- A target with no examples can still be saved, with a warning
+  (the reference table has no cut-length or fixed-glass examples). Approval
+  already requires examples for sash, mullion and sash glass.
+- Formulas saved here are evidence «assumption»; the source text the owner
+  types goes into provenance.
+- Examples are `GoldenExample` rows stored in the version. The file-based
+  `GoldenCase` (CLAUDE-012) is not stored in the catalogue, so it is not run
+  on save.
+- Editing the fixed deductions (`FormulaEditor`, «تعديل المعادلات») is still
+  not checked against examples on save.
+- **Saved formulas still do not drive the designer.** The designer keeps a
+  `SystemDefinition` only. Next step: carry the version's `FormulaSet` with
+  the chosen system and call `calculateGridWindow(..., formulas:)` /
+  `DesignSnapshot.calculate(..., formulas:)`, show `FormulaRejection.messageAr`
+  and `formulaTrace.notesAr` (see the CLAUDE-015 notes above).

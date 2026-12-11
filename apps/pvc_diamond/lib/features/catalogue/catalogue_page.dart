@@ -2,6 +2,7 @@ import 'system_edits.dart';
 import 'material_rules_page.dart';
 import 'version_checks_page.dart';
 import 'expression_sandbox.dart';
+import 'formula_editor_page.dart';
 import 'formula_editor.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -598,23 +599,11 @@ class _CataloguePageState extends State<CataloguePage> {
                                                 context,
                                                 MaterialPageRoute<void>(
                                                   builder: (_) =>
-                                                      ExpressionSandbox(
-                                                        onSave: (formula) async {
-                                                          final fresh =
-                                                              await widget
-                                                                  .repository
-                                                                  .load();
-                                                          await widget
-                                                              .repository
-                                                              .save(
-                                                                fresh
-                                                                    .putFormula(
-                                                                      system
-                                                                          .key,
-                                                                      formula,
-                                                                    ),
-                                                              );
-                                                        },
+                                                      FormulaEditorPage(
+                                                        repository:
+                                                            widget.repository,
+                                                        initial: _catalogue!,
+                                                        versionKey: system.key,
                                                       ),
                                                 ),
                                               );
@@ -624,7 +613,7 @@ class _CataloguePageState extends State<CataloguePage> {
                                         system.definition.reference.approval ==
                                                 FormulaApproval.approved
                                             ? 'إصدار جديد للتعديل'
-                                            : 'تأليف معادلة محفوظة',
+                                            : 'محرر المعادلات',
                                       ),
                                     ),
                                     TextButton(
