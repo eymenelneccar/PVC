@@ -51,15 +51,16 @@ typedef ShareStatement =
 Future<void> shareWithSystem(
   Uint8List pdf,
   String fileName,
-  String text,
-) async {
+  String text, {
+  String subject = 'كشف حساب',
+}) async {
   // Windows has no share sheet in `printing`: it opens the PDF instead, so
   // the text also goes to the clipboard to paste next to it in WhatsApp.
   await Clipboard.setData(ClipboardData(text: text));
   await Printing.sharePdf(
     bytes: pdf,
     filename: fileName,
-    subject: 'كشف حساب',
+    subject: subject,
     body: text,
   );
 }

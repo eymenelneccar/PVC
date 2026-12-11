@@ -5,6 +5,7 @@ import 'finance_repository.dart';
 import 'production_repository.dart';
 import 'stock_repository.dart';
 import 'measurement_repository.dart';
+import 'appointments.dart';
 import 'design_preview.dart';
 import 'template_repository.dart';
 import 'package:drift/drift.dart' show Value;
@@ -36,8 +37,10 @@ const backupFormat = 'pvc-diamond-backup';
 /// coloured preview settings of the designs (`previews`: settings and the
 /// background photos they use, base64, same limits as measurement photos);
 /// a file of versions 1–9 restores with no preview settings (display only:
-/// the designs fall back to white on a plain wall).
-const backupFormatVersion = 10;
+/// the designs fall back to white on a plain wall). 11 adds the order
+/// appointments (`appointments`); files of versions 1–10 restore only when
+/// no appointment exists (restoring them would delete the appointments).
+const backupFormatVersion = 11;
 
 /// One backup file on disk.
 class BackupFile {
@@ -109,6 +112,7 @@ class BackupService {
         'stock': await StockRepository(_db).exportRows(),
         'measurements': await measurements.exportRows(),
         'previews': await previews.exportRows(),
+        'appointments': await AppointmentRepository(_db).exportRows(),
         'designs': [
           for (final r in rows)
             {
@@ -313,6 +317,17 @@ class BackupService {
             },
           )
         : null;
+    List<Map<String, Object?>>? appointmentRows;
+    if (version >= 11) {
+      appointmentRows = AppointmentRepository.parseRows(
+        header['appointments'],
+        orderIds: orderRows!.orderIds,
+      );
+    } else if (!await AppointmentRepository(_db).isEmpty()) {
+      throw const FormatException(
+        'هذه النسخة أقدم من المواعيد ولا تحتويها؛ استعادتها تحذف مواعيد القياس والتسليم والتركيب.',
+      );
+    }
     // Files older than 9 cannot hold a price list: keep the current one.
     final keptPrices = version < 9 && production != null
         ? await ProductionRepository(_db).record(PriceList.recordKey)
@@ -323,6 +338,7 @@ class BackupService {
     }
     if (previewRows != null) await previews.writePhotos(previewRows);
     await _db.transaction(() async {
+      await AppointmentRepository(_db).clear();
       await previews.clear();
       await measurements.clear();
       await StockRepository(_db).clear();
@@ -356,6 +372,9 @@ class BackupService {
         await measurements.insertRows(measurementRows);
       }
       if (previewRows != null) await previews.insertRows(previewRows);
+      if (appointmentRows != null) {
+        await AppointmentRepository(_db).insertRows(appointmentRows);
+      }
     });
     return rows.length;
   }

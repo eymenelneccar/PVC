@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
+import '../appointments/appointments_page.dart';
 import '../../app/theme.dart';
 import '../../data/auto_backup.dart';
 import '../../data/catalogue_repository.dart';
@@ -270,6 +271,17 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ),
                     _Link(
+                      'home-appointments',
+                      Icons.event_available_outlined,
+                      'المواعيد',
+                      () => open(
+                        (s) => AppointmentsPage(
+                          db: s.repository.db,
+                          clock: widget.clock,
+                        ),
+                      ),
+                    ),
+                    _Link(
                       'home-measurements',
                       Icons.straighten,
                       'القياسات',
@@ -322,6 +334,30 @@ class _HomePageState extends State<HomePage> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
+                      _Alert(
+                        'alert-appointments',
+                        Icons.event_available_outlined,
+                        'مواعيد اليوم',
+                        a.appointmentsToday,
+                        () => open(
+                          (s) => AppointmentsPage(
+                            db: s.repository.db,
+                            clock: widget.clock,
+                          ),
+                        ),
+                      ),
+                      _Alert(
+                        'alert-appointments-tomorrow',
+                        Icons.event_outlined,
+                        'مواعيد الغد',
+                        a.appointmentsTomorrow,
+                        () => open(
+                          (s) => AppointmentsPage(
+                            db: s.repository.db,
+                            clock: widget.clock,
+                          ),
+                        ),
+                      ),
                       _Alert(
                         'alert-cheques',
                         Icons.event_note_outlined,

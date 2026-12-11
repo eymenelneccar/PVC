@@ -7,6 +7,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:printing/printing.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
+import '../appointments/appointment_page.dart';
+import '../../data/appointments.dart' show AppointmentKind;
 import '../../data/catalogue_repository.dart';
 import '../../data/database.dart';
 import '../../data/finance_repository.dart';
@@ -982,6 +984,24 @@ class _MeasurementSheetPageState extends State<MeasurementSheetPage> {
                           ),
                         ),
                         child: const Text('فتح الطلبية'),
+                      ),
+                    if (s != null)
+                      OutlinedButton.icon(
+                        key: const ValueKey('sheet-appointment'),
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<bool>(
+                            builder: (_) => AppointmentPage(
+                              db: db,
+                              orderId: s.orderId,
+                              customerId: s.customerId,
+                              kind: AppointmentKind.measure,
+                              address: s.address,
+                            ),
+                          ),
+                        ),
+                        icon: const Icon(Icons.event_available_outlined),
+                        label: const Text('موعد قياس'),
                       ),
                     OutlinedButton.icon(
                       key: const ValueKey('measurement-pdf'),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
+import '../../data/appointments.dart';
 import '../../data/catalogue_repository.dart';
 import '../../data/database.dart';
 import '../../data/design_repository.dart';
@@ -11,6 +12,7 @@ import '../finance/order_money_section.dart';
 import '../production/production_page.dart';
 import '../designer/designer_page.dart';
 import '../preview/preview_page.dart';
+import '../appointments/appointment_page.dart';
 import 'order_quote_page.dart';
 import 'orders_page.dart' show CustomerDialog;
 import '../help/help_widgets.dart';
@@ -34,6 +36,7 @@ class _OrderPageState extends State<OrderPage> {
   List<OrderLine> lines = [];
   String? error;
   int moneyToken = 0;
+  AppointmentView? next;
 
   @override
   void initState() {
@@ -46,11 +49,13 @@ class _OrderPageState extends State<OrderPage> {
       final o = await repo.order(widget.orderId);
       final c = await repo.customer(o.customerId);
       final l = await repo.lines(o.id);
+      final n = await AppointmentRepository(designs.db).nextForOrder(o.id);
       if (mounted) {
         setState(() {
           order = o;
           customer = c;
           lines = l;
+          next = n;
           error = null;
         });
       }
@@ -172,7 +177,7 @@ class _OrderPageState extends State<OrderPage> {
       builder: (context) => AlertDialog(
         title: const Text('حذف الطلبية؟'),
         content: const Text(
-          'تُحذف الطلبية وقائمة بنودها فقط؛ التصاميم المحفوظة تبقى.',
+          'تُحذف الطلبية وقائمة بنودها ومواعيدها فقط؛ التصاميم المحفوظة تبقى.',
         ),
         actions: [
           TextButton(
@@ -310,6 +315,7 @@ class _OrderPageState extends State<OrderPage> {
               label: const Text('كشف حساب الزبون'),
             ),
           ),
+          appointments(c),
           DropdownButtonFormField<String>(
             key: const ValueKey('order-stage'),
             initialValue: o.stage,
@@ -429,6 +435,61 @@ class _OrderPageState extends State<OrderPage> {
             db: designs.db,
             orderId: o.id,
             refreshToken: moneyToken,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+extension on _OrderPageState {
+  Future<void> openAppointment(Widget page) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<bool>(builder: (_) => page),
+    );
+    await load();
+  }
+
+  /// The order's next appointment and «موعد تركيب».
+  Widget appointments(Customer c) {
+    final n = next;
+    final db = designs.db;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (n != null)
+            Card(
+              key: const ValueKey('order-next-appointment'),
+              child: ListTile(
+                leading: Icon(kindIcon(n.appointment.kind)),
+                title: Text('الموعد القادم: ${n.appointment.kind.label}'),
+                subtitle: Text(
+                  '${dayLabel(n.appointment.startsAt)} · '
+                  '${timeLabel(n.appointment.startsAt)}'
+                  '${n.appointment.team.isEmpty ? '' : ' · ${n.appointment.team}'}',
+                ),
+                onTap: () => openAppointment(
+                  AppointmentPage(db: db, appointmentId: n.id),
+                ),
+              ),
+            ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const ValueKey('order-new-appointment'),
+              onPressed: () => openAppointment(
+                AppointmentPage(
+                  db: db,
+                  orderId: widget.orderId,
+                  address: c.address,
+                ),
+              ),
+              icon: const Icon(Icons.event_available_outlined),
+              label: const Text('موعد تركيب'),
+            ),
           ),
         ],
       ),
