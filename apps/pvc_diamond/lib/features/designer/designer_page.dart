@@ -12,6 +12,12 @@ import 'package:flutter/services.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 
 import '../../app/theme.dart';
+import '../../data/design_preview.dart';
+import '../../data/order_quote_repository.dart';
+import '../../data/pricing_models.dart';
+import '../../data/quote_repository.dart';
+import '../../data/worker_mode.dart';
+import 'elevation_scene.dart';
 import '../../data/storage.dart';
 import '../../documents/cut_sheet_pdf.dart';
 import '../../documents/cut_sheet_preview_page.dart';
@@ -95,6 +101,16 @@ class _DesignerPageState extends State<DesignerPage> {
   /// the system's fixed numbers.
   FormulaSet? _activeFormulas;
   FormulaSet? _preferredFormulas;
+
+  /// Item editor panels (customer journey step 3): profile colours chosen
+  /// here (saved with the design's colour preview), the catalogue for the
+  /// accessory list, and the pricing settings for the live price.
+  ProfileColour _inside = ProfileColour.white;
+  ProfileColour _outside = ProfileColour.white;
+  bool _coloursChosen = false;
+  WorkshopCatalogue? _catalogue;
+  Fields? _pricing;
+  bool _worker = true;
   bool _preferenceReady = false;
   bool _preferenceLoadFailed = false;
   SystemReference get sampleSystem => _activeSystem.reference;
@@ -107,6 +123,39 @@ class _DesignerPageState extends State<DesignerPage> {
     _historyCurrent = _captureEditor();
     _lifecycle = AppLifecycleListener(onInactive: () => _flushDraft());
     _restorePreference();
+    _loadPanels();
+  }
+
+  /// Catalogue, pricing settings and worker mode for the side panels. Any
+  /// failure just leaves that panel explaining what is missing.
+  Future<void> _loadPanels() async {
+    final storage = widget.storage;
+    if (storage == null) return;
+    final db = storage.repository.db;
+    WorkshopCatalogue? catalogue;
+    Fields? pricing;
+    var worker = true;
+    try {
+      catalogue = await CatalogueRepository(db).load();
+    } on Object {
+      catalogue = null;
+    }
+    try {
+      pricing = await QuoteRepository(db).settings();
+    } on Object {
+      pricing = null;
+    }
+    try {
+      worker = await WorkerMode.of(db).load();
+    } on Object {
+      worker = true;
+    }
+    if (!mounted) return;
+    setState(() {
+      _catalogue = catalogue;
+      _pricing = pricing;
+      _worker = worker;
+    });
   }
 
   Future<void> _restorePreference() async {
@@ -548,6 +597,7 @@ class _DesignerPageState extends State<DesignerPage> {
       ? jsonEncode({
           'design': gridDesignToJson(layout.toDesign(sampleSystem)),
           'glassSpec': (glassSpec ?? _glassSpec.text).trim(),
+          if (_coloursChosen) 'colours': '${_inside.name}/${_outside.name}',
         })
       : null;
 
@@ -612,6 +662,14 @@ class _DesignerPageState extends State<DesignerPage> {
           next = savedId;
         }
         await storage.production.saveGlassSpec(next, savedGlassSpec);
+        if (_coloursChosen) {
+          final previews = DesignPreviewRepository(storage.repository.db);
+          final old = await previews.load(next);
+          await previews.save(
+            next,
+            old.copyWith(inside: _inside, outside: _outside),
+          );
+        }
         return next;
       });
       if (!mounted) return;
@@ -709,6 +767,13 @@ class _DesignerPageState extends State<DesignerPage> {
     final d = snapshot.design;
     _activeSystem = snapshot.system;
     _activeFormulas = snapshot.formulas;
+    final colours = await DesignPreviewRepository(
+      storage.repository.db,
+    ).saved(id).catchError((_) => null);
+    if (!mounted) return;
+    _inside = colours?.inside ?? ProfileColour.white;
+    _outside = colours?.outside ?? ProfileColour.white;
+    _coloursChosen = colours != null;
     _edit(() {
       _glassSpec.text = glassSpec;
       _width.text = formatLength(d.widthMm);
@@ -775,6 +840,9 @@ class _DesignerPageState extends State<DesignerPage> {
     if (!await _confirmDiscard() || !mounted) return;
     _activeSystem = _preferredSystem;
     _activeFormulas = _preferredFormulas;
+    _inside = ProfileColour.white;
+    _outside = ProfileColour.white;
+    _coloursChosen = false;
     _reset();
     setState(() {
       _savedId = null;
@@ -1223,58 +1291,7 @@ class _DesignerPageState extends State<DesignerPage> {
           IconButton(
             tooltip: 'الشركات والأنظمة',
             icon: const Icon(Icons.account_tree_outlined),
-            onPressed: () async {
-              final storage = widget.storage;
-              if (storage == null) {
-                _toast('الكتالوج المحلي متاح في نسخة الجهاز.');
-                return;
-              }
-              final pristineNew = _savedId == null && !_isDirty(_resolve());
-              if (!await _confirmDiscard() || !context.mounted) return;
-              final selected = await Navigator.push<SystemDefinition>(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => CataloguePage(
-                    repository: CatalogueRepository(storage.repository.db),
-                    importFolder: storage.importFolder,
-                  ),
-                ),
-              );
-              if (!mounted) return;
-              // Formulas may have been edited in the catalogue even when no
-              // other system was chosen: always read them again.
-              final formulas = await _formulasOf(selected ?? _activeSystem);
-              if (!mounted) return;
-              if (selected == null) {
-                setState(() {
-                  _activeFormulas = formulas;
-                  if (_sameVersion(_preferredSystem, _activeSystem)) {
-                    _preferredFormulas = formulas;
-                  }
-                });
-                _scheduleDraft();
-              }
-              if (selected != null && mounted) {
-                try {
-                  await storage.production.chooseSystem(selected);
-                  if (mounted) {
-                    setState(() {
-                      _preferredSystem = selected;
-                      _preferenceLoadFailed = false;
-                      _activeSystem = selected;
-                      _preferredFormulas = formulas;
-                      _activeFormulas = formulas;
-                      if (pristineNew) {
-                        _savedJson = _designJson(_resolve());
-                      }
-                    });
-                    _scheduleDraft();
-                  }
-                } catch (_) {
-                  if (mounted) _toast('تعذّر حفظ اختيار النظام. أعد المحاولة.');
-                }
-              }
-            },
+            onPressed: _chooseSystem,
           ),
           if (!phone && widget.orderTarget == null)
             IconButton(
@@ -1489,8 +1506,322 @@ class _DesignerPageState extends State<DesignerPage> {
             ),
           ],
         ),
+        _priceBar(layout),
       ],
     );
+  }
+
+  // ------------------------------------------------- item editor panels
+
+  /// The item's estimated price from the saved pricing settings; null with
+  /// a reason when it cannot be priced (never shown in worker mode).
+  (Money?, String?) _estimate(ResolvedLayout layout) {
+    final f = _pricing;
+    if (f == null || !layout.isValid) return (null, null);
+    try {
+      final q = OrderQuoteInput(
+        fields: f,
+        items: [
+          OrderQuoteItem(
+            title: _savedTitle ?? 'بند',
+            location: widget.orderTarget?.location ?? '',
+            design: DesignSnapshot(
+              design: layout.toDesign(sampleSystem),
+              system: _activeSystem,
+            ),
+          ),
+        ],
+        extras: const [],
+      ).calculate();
+      return (q.total, null);
+    } on PricingException catch (e) {
+      return (null, e.messageAr);
+    } on Object {
+      return (null, 'أكمل إعدادات التسعير لرؤية السعر.');
+    }
+  }
+
+  Widget _priceBar(ResolvedLayout layout) {
+    if (widget.storage == null || _worker) return const SizedBox.shrink();
+    final (price, why) = _estimate(layout);
+    return Container(
+      key: const ValueKey('item-price'),
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: price == null ? Palette.warningSoft : Palette.primary,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.sell_outlined,
+            size: 18,
+            color: price == null ? Palette.warning : Colors.white,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              price == null
+                  ? (why ?? 'أكمل المقاسات لرؤية السعر.')
+                  : 'السعر التقديري: ${moneyText(price)}',
+              key: const ValueKey('item-price-text'),
+              style: TextStyle(
+                color: price == null ? Palette.warning : Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _colourPicker(
+    String key,
+    String label,
+    ProfileColour value,
+    ValueChanged<ProfileColour> onChanged,
+  ) => DropdownButtonFormField<ProfileColour>(
+    key: ValueKey(key),
+    initialValue: value,
+    isExpanded: true,
+    decoration: InputDecoration(labelText: label),
+    items: [
+      for (final c in ProfileColour.values)
+        DropdownMenuItem(
+          value: c,
+          child: Row(
+            children: [
+              Container(
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: c.base,
+                  border: Border.all(color: Palette.border),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(child: Text(c.label, overflow: TextOverflow.ellipsis)),
+            ],
+          ),
+        ),
+    ],
+    onChanged: (v) {
+      if (v == null) return;
+      setState(() {
+        onChanged(v);
+        _coloursChosen = true;
+      });
+      _typed();
+    },
+  );
+
+  Widget _systemPanel() {
+    final ref = _activeSystem.reference;
+    return _Panel(
+      icon: Icons.palette_outlined,
+      title: 'النظام واللون',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${ref.companyName} · ${ref.systemName} · الإصدار ${ref.version}',
+                  key: const ValueKey('panel-system'),
+                ),
+              ),
+              TextButton(
+                key: const ValueKey('panel-change-system'),
+                onPressed: _chooseSystem,
+                child: const Text('تغيير'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _colourPicker(
+            'colour-outside',
+            'اللون من الخارج',
+            _outside,
+            (v) => _outside = v,
+          ),
+          const SizedBox(height: 8),
+          _colourPicker(
+            'colour-inside',
+            'اللون من الداخل',
+            _inside,
+            (v) => _inside = v,
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'الرسم بلون الخارج. اللون يُحفظ مع التصميم، والإكسسوار الذي يتبع '
+            'لون القطاع يأخذ لون الداخل.',
+            style: TextStyle(color: Palette.muted, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _glassPanel() => _Panel(
+    icon: Icons.window_outlined,
+    title: 'الزجاج',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          key: const ValueKey('glass-spec'),
+          controller: _glassSpec,
+          maxLength: 200,
+          decoration: const InputDecoration(
+            labelText: 'نوع الزجاج',
+            hintText: 'مثال: 4-16-4 شفاف',
+            helperText: 'لكل ألواح هذا التصميم — اتركه فارغاً إن لم يُحدد',
+          ),
+          onChanged: (_) => _typed(),
+        ),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final g in const [
+              '4-16-4 شفاف',
+              '4-12-4 شفاف',
+              'مزدوج عاكس',
+              'مفرد 6 مم',
+              'مقسّى',
+            ])
+              ActionChip(
+                key: ValueKey('glass-chip-$g'),
+                label: Text(g),
+                onPressed: () {
+                  _glassSpec.text = g;
+                  _typed();
+                },
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  /// Accessories and consumables from the version's material rules, for
+  /// this design as drawn now (read only; rules live in the catalogue).
+  Widget _accessoriesPanel(ResolvedLayout layout) {
+    Widget panel(List<Widget> children) => _Panel(
+      icon: Icons.handyman_outlined,
+      title: 'الإكسسوار والمواد',
+      child: Column(
+        key: const ValueKey('panel-accessories'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: children,
+      ),
+    );
+    Text note(String t) =>
+        Text(t, style: const TextStyle(color: Palette.muted, fontSize: 13));
+    final cat = _catalogue;
+    if (widget.storage == null || cat == null) {
+      return panel([note('الكتالوج متاح في نسخة الجهاز.')]);
+    }
+    final ref = _activeSystem.reference;
+    final key = SystemVersionKey(ref.id, ref.version);
+    if (cat.system(ref.id, ref.version) == null) {
+      return panel([
+        note('هذا النظام ليس في الكتالوج، فلا قواعد إكسسوار له بعد.'),
+      ]);
+    }
+    if (!layout.isValid) return panel([note('أكمل المقاسات أولاً.')]);
+    final MaterialsCalculation m;
+    try {
+      m = cat.materialsFor(
+        key,
+        calculateGridWindow(
+          layout.toDesign(sampleSystem),
+          _activeSystem,
+          formulas: _activeFormulas,
+        ),
+        profileColour: _coloursChosen ? _inside.label : null,
+      );
+    } on Object {
+      return panel([note('التصميم غير محسوب بهذا النظام بعد.')]);
+    }
+    if (m.accessories.isEmpty && m.consumables.isEmpty) {
+      return panel([
+        note('لا قواعد إكسسوار لهذا الإصدار. أضفها من «قواعد المواد».'),
+        for (final u in m.unresolved.take(3)) note('• $u'),
+      ]);
+    }
+    return panel([
+      for (final a in m.accessories)
+        Text(
+          '• ${a.nameAr}${a.colour == null ? '' : ' (${a.colour})'}: '
+          '${a.quantity} ${a.unitAr}',
+        ),
+      for (final c in m.consumables)
+        Text(
+          '• ${c.nameAr}: ${c.quantity.toDecimalString()} '
+          '${c.usageUnit.labelAr}',
+        ),
+      for (final u in m.unresolved.take(3)) note('• $u'),
+    ]);
+  }
+
+  /// Opens the catalogue; a chosen system becomes the active one.
+  Future<void> _chooseSystem() async {
+    final storage = widget.storage;
+    if (storage == null) {
+      _toast('الكتالوج المحلي متاح في نسخة الجهاز.');
+      return;
+    }
+    final pristineNew = _savedId == null && !_isDirty(_resolve());
+    if (!await _confirmDiscard() || !mounted) return;
+    final selected = await Navigator.push<SystemDefinition>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CataloguePage(
+          repository: CatalogueRepository(storage.repository.db),
+          importFolder: storage.importFolder,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    unawaited(_loadPanels());
+    // Formulas may have been edited in the catalogue even when no
+    // other system was chosen: always read them again.
+    final formulas = await _formulasOf(selected ?? _activeSystem);
+    if (!mounted) return;
+    if (selected == null) {
+      setState(() {
+        _activeFormulas = formulas;
+        if (_sameVersion(_preferredSystem, _activeSystem)) {
+          _preferredFormulas = formulas;
+        }
+      });
+      _scheduleDraft();
+    }
+    if (selected != null && mounted) {
+      try {
+        await storage.production.chooseSystem(selected);
+        if (mounted) {
+          setState(() {
+            _preferredSystem = selected;
+            _preferenceLoadFailed = false;
+            _activeSystem = selected;
+            _preferredFormulas = formulas;
+            _activeFormulas = formulas;
+            if (pristineNew) {
+              _savedJson = _designJson(_resolve());
+            }
+          });
+          _scheduleDraft();
+        }
+      } catch (_) {
+        if (mounted) _toast('تعذّر حفظ اختيار النظام. أعد المحاولة.');
+      }
+    }
   }
 
   Widget _results(ResolvedLayout layout) {
@@ -1611,6 +1942,10 @@ class _DesignerPageState extends State<DesignerPage> {
                               size: size,
                               painter: WindowPainter(
                                 shown,
+                                palette: ScenePalette.profile(
+                                  _outside.base,
+                                  grain: _outside.grain,
+                                ),
                                 selected: _selected,
                                 flagsOf: _flags,
                                 active: switch (_drag?.boundary ??
@@ -1730,17 +2065,9 @@ class _DesignerPageState extends State<DesignerPage> {
         ),
       ),
       const SizedBox(height: 14),
-      TextField(
-        key: const ValueKey('glass-spec'),
-        controller: _glassSpec,
-        maxLength: 200,
-        decoration: const InputDecoration(
-          labelText: 'نوع الزجاج',
-          hintText: 'مثال: 4-16-4 شفاف',
-          helperText: 'لكل ألواح هذا التصميم — اتركه فارغاً إن لم يُحدد',
-        ),
-        onChanged: (_) => _typed(),
-      ),
+      _systemPanel(),
+      const SizedBox(height: 14),
+      _glassPanel(),
       const SizedBox(height: 14),
       _Panel(
         icon: Icons.dashboard_outlined,
@@ -1839,6 +2166,8 @@ class _DesignerPageState extends State<DesignerPage> {
       ),
       const SizedBox(height: 14),
       _cellEditor(layout),
+      const SizedBox(height: 14),
+      _accessoriesPanel(layout),
       const SizedBox(height: 10),
       TextButton.icon(
         onPressed: _reset,

@@ -3920,3 +3920,27 @@ cut window is the source.
 - Next: a shared library where calibrated systems from several workshops
   agree (needs W4 server and consent); list of common Turkish systems with
   public profile codes as starting points «تحتاج معايرة».
+
+## Customer journey step 3: item editor panels — 2026-12-12 (Claude, merged to main)
+
+Built into the existing designer (no second editor), idea from Windowmaker.
+- Panels in order: size (existing) → division (existing) → **النظام واللون**
+  (active system + «تغيير» → catalogue; outside/inside colour from
+  `ProfileColour`) → **الزجاج** (the glass field moved here + quick chips)
+  → cell editor → **الإكسسوار والمواد** (accessories and consumables of
+  the version's rules for the design as drawn; follows-profile accessories
+  use the inside colour; unresolved reasons listed).
+- The drawing takes the OUTSIDE colour: `WindowPainter(palette:)` →
+  `buildElevation(palette:)`.
+- Colours are saved with the design into `design_previews` (keeping the
+  preview's background/photo) and count as an unsaved change (in
+  `_designJson`). Loading a design restores its saved colours. Not in the
+  draft (a recovered draft starts white).
+- Live price under the title: «السعر التقديري» from the saved pricing
+  settings via `OrderQuoteInput.calculate` (one item), or the reason it
+  cannot be priced. Hidden in worker mode and in the web preview.
+- `_chooseSystem` extracted from the app-bar button and reused by the panel.
+- Test `item_editor_test.dart` (2). App: analyze clean, 273 passed, 4
+  skipped; Windows build OK, exe started. Looked at in the browser at 800 px:
+  panels and golden-oak drawing render.
+- Next (step 4): Arabic quote PDF with each item's drawing, sent by WhatsApp.

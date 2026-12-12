@@ -229,7 +229,16 @@ class WindowGeometry {
 }
 
 class WindowPainter extends CustomPainter {
-  WindowPainter(this.layout, {this.selected, this.flagsOf, this.active});
+  WindowPainter(
+    this.layout, {
+    this.selected,
+    this.flagsOf,
+    this.active,
+    this.palette = ScenePalette.standard,
+  });
+
+  /// Profile colours of the drawing (white by default).
+  final ScenePalette palette;
 
   final ResolvedLayout layout;
   final (int, int)? selected;
@@ -259,7 +268,7 @@ class WindowPainter extends CustomPainter {
         ..color = const Color(0x1a0a3f46)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
     );
-    paintScene(canvas, buildElevation(g));
+    paintScene(canvas, buildElevation(g, palette: palette));
 
     // Interactive overlays: selected cell, dragged bar, grips.
     if (selected case (
