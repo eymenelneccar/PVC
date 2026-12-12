@@ -3699,3 +3699,18 @@ Branch `claude/accessory-rules`, merged into main after the checks below.
 - Tiers are separate rules; nothing checks that tiers overlap or leave
   gaps. Catalogue CSV import does not read profile weight yet.
 - All test rule values are test-only, not hardware catalogue data.
+
+## W6.14 tile start screen — 2026-12-12 (Claude, merged to main)
+
+- `apps/pvc_diamond/lib/features/home/home_tiles.dart` (new): `HomeTile`,
+  `TileGrid` (6/4/2 units by width), `TileColours` (logo purple/orange,
+  app teal; white text ≥ 4.5:1), `showComingSoon`.
+- `home_page.dart` owner home rebuilt: menu bar on desktop (≥1000 px),
+  «ابدأ / السابق» side panel with the last 5 orders, big «PVC DIAMOND»
+  title + version, today's alerts, then tiles with counts (appointments,
+  cut plans, stock, cheques). «قريباً» tiles explain their plan task:
+  updates W4.11, news W6.12, remote support W6.13, structural W8.7.
+  All old keys kept; worker home unchanged.
+- Test `home_tiles_test.dart` (4). App: analyze clean, 260 passed, 4 skipped.
+  Windows release build OK. Looked at in the browser at 1366×900 and 375×812.
+- Plan rows added: W6.12, W6.13, W6.14 (done), W8.7.
