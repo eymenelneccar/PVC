@@ -6,6 +6,7 @@ library;
 import 'formula.dart';
 import 'grid.dart';
 import 'materials.dart';
+import 'pricing.dart';
 import 'saw.dart';
 import 'system_definition.dart';
 
@@ -30,6 +31,7 @@ final class UnitConversion {
     required this.usageUnit,
     required this.usagePerPurchase,
     required this.provenance,
+    this.pricePerPurchase,
   }) {
     if (materialCode.trim().isEmpty || materialCode.length > 200) {
       throw ArgumentError('materialCode must contain 1–200 characters');
@@ -41,6 +43,9 @@ final class UnitConversion {
         usagePerPurchase.compareTo(Rational.fromInt(1000000)) > 0) {
       throw ArgumentError('usagePerPurchase must be positive and sane');
     }
+    if (pricePerPurchase case final p? when p.minor < 0) {
+      throw ArgumentError('Negative price');
+    }
   }
 
   final String materialCode;
@@ -48,6 +53,20 @@ final class UnitConversion {
   final UsageUnit usageUnit;
   final Rational usagePerPurchase;
   final Provenance provenance;
+
+  /// Price of ONE purchase unit (one bar, one box, one tube…); null means no
+  /// price entered, never zero.
+  final Money? pricePerPurchase;
+
+  /// Same conversion with [price] (null clears it).
+  UnitConversion withPrice(Money? price) => UnitConversion(
+    materialCode: materialCode,
+    purchaseUnitAr: purchaseUnitAr,
+    usageUnit: usageUnit,
+    usagePerPurchase: usagePerPurchase,
+    provenance: provenance,
+    pricePerPurchase: price,
+  );
 
   /// Whole purchase units for [usage] (rounded UP), with what is left over.
   PurchaseNeed purchaseFor(Rational usage) {
@@ -74,8 +93,14 @@ final class UnitConversion {
       'evidence': provenance.evidence.name,
       'note': provenance.note,
     },
+    // Written only when set, so conversions saved before prices existed keep
+    // their exact JSON.
+    if (pricePerPurchase case final p?)
+      'pricePerPurchase': {'currency': p.currency.name, 'minor': p.minor},
   };
 
+  /// Reads a conversion with or without `pricePerPurchase` (older settings
+  /// have none: the price is then null, not zero).
   static UnitConversion fromJson(Map<String, Object?> json) {
     const keys = {
       'materialCode',
@@ -84,7 +109,10 @@ final class UnitConversion {
       'usagePerPurchase',
       'provenance',
     };
-    if (json.length != keys.length || !json.keys.toSet().containsAll(keys)) {
+    final extra = json.keys.toSet().difference(keys);
+    if (!json.keys.toSet().containsAll(keys) ||
+        !(extra.isEmpty ||
+            (extra.length == 1 && extra.single == 'pricePerPurchase'))) {
       throw const FormatException('Invalid conversion keys');
     }
     T f<T>(Map<String, Object?> o, String k) =>
@@ -98,6 +126,21 @@ final class UnitConversion {
     final d = BigInt.tryParse(f<String>(r, 'denominator'));
     if (n == null || d == null || d <= BigInt.zero) {
       throw const FormatException('Invalid ratio');
+    }
+    Money? price;
+    if (json['pricePerPurchase'] case final Object raw) {
+      if (raw is! Map<String, Object?> || raw.length != 2) {
+        throw const FormatException('Invalid price');
+      }
+      final minor = raw['minor'];
+      if (minor is! int) throw const FormatException('Invalid price');
+      price = Money(
+        Currency.values.firstWhere(
+          (c) => c.name == raw['currency'],
+          orElse: () => throw const FormatException('Invalid currency'),
+        ),
+        minor,
+      );
     }
     try {
       return UnitConversion(
@@ -116,6 +159,7 @@ final class UnitConversion {
           ),
           note: f<String>(p, 'note'),
         ),
+        pricePerPurchase: price,
       );
     } on ArgumentError catch (e) {
       throw FormatException('Invalid conversion: ${e.message}');
@@ -134,7 +178,7 @@ final class PurchaseNeed {
   final bool roundedUp;
 }
 
-enum PurchaseKind { profile, steel, accessory }
+enum PurchaseKind { profile, steel, accessory, consumable }
 
 final class PurchaseLine {
   const PurchaseLine({
@@ -146,6 +190,7 @@ final class PurchaseLine {
     required this.purchaseCount,
     required this.purchaseUnitAr,
     required this.isLowerBound,
+    this.unitPrice,
   });
   final PurchaseKind kind;
   final String materialCode;
@@ -159,6 +204,12 @@ final class PurchaseLine {
 
   /// True for bars: a floor until the cutting optimiser (D3) plans them.
   final bool isLowerBound;
+
+  /// Price of one purchase unit from the conversion; null = no price.
+  final Money? unitPrice;
+
+  /// [unitPrice] × [purchaseCount]; null when there is no price.
+  Money? get cost => unitPrice == null ? null : unitPrice! * purchaseCount;
 }
 
 final class PurchaseList {
@@ -227,6 +278,7 @@ PurchaseList purchaseList(
         purchaseCount: bound.bars,
         purchaseUnitAr: conv.purchaseUnitAr,
         isLowerBound: true,
+        unitPrice: conv.pricePerPurchase,
       ),
     );
   }
@@ -282,8 +334,112 @@ PurchaseList purchaseList(
         purchaseCount: conv.purchaseFor(usage).count,
         purchaseUnitAr: conv.purchaseUnitAr,
         isLowerBound: false,
+        unitPrice: conv.pricePerPurchase,
+      ),
+    );
+  }
+
+  // Consumables: exact usage summed per code and colour, rounded UP only
+  // here, to whole purchase units of the material's conversion.
+  final consumableByCode = <(String, String?), (String, UsageUnit, Rational)>{};
+  for (final c in materials.consumables) {
+    final key = (c.materialCode, c.colour);
+    final prev = consumableByCode[key];
+    if (prev != null && prev.$2 != c.usageUnit) {
+      unresolved.add(
+        'المادة ${c.materialCode} لها قواعد بوحدات مختلفة '
+        '(${prev.$2.labelAr} و${c.usageUnit.labelAr}).',
+      );
+      continue;
+    }
+    consumableByCode[key] = (
+      prev?.$1 ?? (c.colour == null ? c.nameAr : '${c.nameAr} (${c.colour})'),
+      c.usageUnit,
+      (prev?.$3 ?? Rational.fromInt(0)) + c.quantity,
+    );
+  }
+  for (final MapEntry(key: (code, _), value: (name, unit, usage))
+      in consumableByCode.entries) {
+    final conv = conversions[code];
+    if (conv == null) {
+      unresolved.add('لا يوجد تحويل شراء للمادة $code.');
+      continue;
+    }
+    if (conv.usageUnit != unit) {
+      unresolved.add(
+        'المادة $code محسوبة بـ${unit.labelAr}، والتحويل '
+        'بـ${conv.usageUnit.labelAr}.',
+      );
+      continue;
+    }
+    lines.add(
+      PurchaseLine(
+        kind: PurchaseKind.consumable,
+        materialCode: code,
+        nameAr: name,
+        usage: usage,
+        usageUnit: unit,
+        purchaseCount: conv.purchaseFor(usage).count,
+        purchaseUnitAr: conv.purchaseUnitAr,
+        isLowerBound: false,
+        unitPrice: conv.pricePerPurchase,
       ),
     );
   }
   return PurchaseList(List.unmodifiable(lines), List.unmodifiable(unresolved));
+}
+
+/// Material cost of a [PurchaseList] from purchase prices (W1.7).
+///
+/// Totals are kept per currency (no exchange rate is applied here). A line
+/// without a price is listed in [unpriced] and never counted as zero;
+/// materials the purchase list could not resolve are in [notCosted].
+final class PurchaseCost {
+  const PurchaseCost({
+    required this.priced,
+    required this.unpriced,
+    required this.totals,
+    required this.notCosted,
+    required this.isLowerBound,
+  });
+
+  /// Lines with a price; each line's cost is [PurchaseLine.cost].
+  final List<PurchaseLine> priced;
+
+  /// Lines with no price («بلا سعر»).
+  final List<PurchaseLine> unpriced;
+
+  /// Sum of [priced] per currency.
+  final Map<Currency, Money> totals;
+
+  /// The purchase list's unresolved messages: not bought, so not costed.
+  final List<String> notCosted;
+
+  /// True when a priced line is a bar lower bound (before cut optimisation).
+  final bool isLowerBound;
+
+  bool get isComplete => unpriced.isEmpty && notCosted.isEmpty;
+}
+
+PurchaseCost purchaseCost(PurchaseList list) {
+  final priced = <PurchaseLine>[];
+  final unpriced = <PurchaseLine>[];
+  final totals = <Currency, Money>{};
+  for (final line in list.lines) {
+    final cost = line.cost;
+    if (cost == null) {
+      unpriced.add(line);
+      continue;
+    }
+    priced.add(line);
+    totals[cost.currency] =
+        (totals[cost.currency] ?? Money.zero(cost.currency)) + cost;
+  }
+  return PurchaseCost(
+    priced: List.unmodifiable(priced),
+    unpriced: List.unmodifiable(unpriced),
+    totals: Map.unmodifiable(totals),
+    notCosted: list.unresolved,
+    isLowerBound: priced.any((l) => l.isLowerBound),
+  );
 }

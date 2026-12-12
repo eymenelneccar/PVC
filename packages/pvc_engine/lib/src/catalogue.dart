@@ -12,8 +12,9 @@ import 'system_formulas.dart';
 /// 2 (versioned systems without authored formulas),
 /// 3 (formulas, but no golden examples or approval record),
 /// 4 (no steel or accessory rules),
-/// 5 (no profile weight, glass weight or accessory colour rule).
-const catalogueFormatVersion = 6;
+/// 5 (no profile weight, glass weight or accessory colour rule),
+/// 6 (no consumable rules: gasket, screws, silicone).
+const catalogueFormatVersion = 7;
 const _keep = Object();
 const _catalogueFormat = 'pvc-diamond-catalogue';
 
@@ -91,12 +92,14 @@ final class CatalogueSystem {
     List<GoldenExample> examples = const [],
     List<SteelRule> steelRules = const [],
     List<AccessoryRule> accessoryRules = const [],
+    List<ConsumableRule> consumableRules = const [],
     this.approvedBy,
     this.glassGramsPerSquareMetre,
   }) : formulas = List.unmodifiable(formulas),
        examples = List.unmodifiable(examples),
        steelRules = List.unmodifiable(steelRules),
-       accessoryRules = List.unmodifiable(accessoryRules) {
+       accessoryRules = List.unmodifiable(accessoryRules),
+       consumableRules = List.unmodifiable(consumableRules) {
     _id(companyId);
     _id(definition.reference.id);
     _name(definition.reference.systemName, 'system name');
@@ -120,6 +123,7 @@ final class CatalogueSystem {
     for (final id in [
       ...steelRules.map((r) => r.id),
       ...accessoryRules.map((r) => r.id),
+      ...consumableRules.map((r) => r.id),
     ]) {
       if (!ruleIds.add(id)) {
         throw ArgumentError('Duplicate material rule ID $id in $key');
@@ -149,6 +153,9 @@ final class CatalogueSystem {
   /// Accessory quantity rules (roadmap B5, #8).
   final List<AccessoryRule> accessoryRules;
 
+  /// Consumables measured in metres, pieces, kg or litres (W1.7, #10, #11).
+  final List<ConsumableRule> consumableRules;
+
   /// Who approved this version (null for experimental versions and for
   /// versions approved before format 4).
   final String? approvedBy;
@@ -171,6 +178,7 @@ final class CatalogueSystem {
     List<GoldenExample>? examples,
     List<SteelRule>? steelRules,
     List<AccessoryRule>? accessoryRules,
+    List<ConsumableRule>? consumableRules,
     Object? glassGramsPerSquareMetre = _keep,
   }) => CatalogueSystem(
     companyId: companyId ?? this.companyId,
@@ -180,6 +188,7 @@ final class CatalogueSystem {
     examples: examples ?? this.examples,
     steelRules: steelRules ?? this.steelRules,
     accessoryRules: accessoryRules ?? this.accessoryRules,
+    consumableRules: consumableRules ?? this.consumableRules,
     approvedBy: approvedBy,
     glassGramsPerSquareMetre: identical(glassGramsPerSquareMetre, _keep)
         ? this.glassGramsPerSquareMetre
@@ -206,6 +215,7 @@ final class CatalogueSystem {
     'examples': [for (final e in examples) e.toJson()],
     'steelRules': [for (final r in steelRules) r.toJson()],
     'accessoryRules': [for (final r in accessoryRules) r.toJson()],
+    'consumableRules': [for (final r in consumableRules) r.toJson()],
     'approvedBy': approvedBy,
     'glassGramsPerSquareMetre': glassGramsPerSquareMetre,
   };
@@ -489,6 +499,7 @@ final class WorkshopCatalogue {
                 'examples',
                 'steelRules',
                 'accessoryRules',
+                'consumableRules',
                 'approvedBy',
                 'glassGramsPerSquareMetre',
               }, 'system');
@@ -534,6 +545,13 @@ final class WorkshopCatalogue {
                       AccessoryRule.fromJson(x)
                     else
                       throw const FormatException('Invalid accessory row'),
+                ],
+                consumableRules: [
+                  for (final x in field<List<Object?>>(r, 'consumableRules'))
+                    if (x is Map<String, Object?>)
+                      ConsumableRule.fromJson(x)
+                    else
+                      throw const FormatException('Invalid consumable row'),
                 ],
                 approvedBy: field<String?>(r, 'approvedBy'),
                 glassGramsPerSquareMetre: field<int?>(
@@ -714,16 +732,35 @@ final class WorkshopCatalogue {
     return s.copyWith(accessoryRules: list);
   });
 
-  /// Removes a steel or accessory rule by ID from one experimental version.
+  /// Adds or replaces (same ID) a consumable rule in one experimental
+  /// version.
+  WorkshopCatalogue putConsumableRule(
+    SystemVersionKey key,
+    ConsumableRule rule,
+  ) => _editVersion(key, (s) {
+    final list = [...s.consumableRules];
+    final i = list.indexWhere((r) => r.id == rule.id);
+    i < 0 ? list.add(rule) : list[i] = rule;
+    return s.copyWith(consumableRules: list);
+  });
+
+  /// Removes a steel, accessory or consumable rule by ID from one
+  /// experimental version.
   WorkshopCatalogue removeMaterialRule(SystemVersionKey key, String ruleId) =>
       _editVersion(key, (s) {
         final steel = [...s.steelRules]..removeWhere((r) => r.id == ruleId);
         final acc = [...s.accessoryRules]..removeWhere((r) => r.id == ruleId);
+        final con = [...s.consumableRules]..removeWhere((r) => r.id == ruleId);
         if (steel.length == s.steelRules.length &&
-            acc.length == s.accessoryRules.length) {
+            acc.length == s.accessoryRules.length &&
+            con.length == s.consumableRules.length) {
           throw ArgumentError('Unknown rule $ruleId in $key');
         }
-        return s.copyWith(steelRules: steel, accessoryRules: acc);
+        return s.copyWith(
+          steelRules: steel,
+          accessoryRules: acc,
+          consumableRules: con,
+        );
       });
 
   /// Sets (or clears with null) the standard glazing weight of one
@@ -764,6 +801,7 @@ final class WorkshopCatalogue {
       ],
       steelRules: s.steelRules,
       accessoryRules: s.accessoryRules,
+      consumableRules: s.consumableRules,
       glassGramsPerSquareMetre: s.glassGramsPerSquareMetre,
       profileColour: profileColour,
     );
@@ -818,6 +856,14 @@ final class WorkshopCatalogue {
         reasons.add('قاعدة الإكسسوار ${r.nameAr} (${r.id}) بلا مراجِع.');
       }
     }
+    for (final r in s.consumableRules) {
+      if (!r.quantity.provenance.isVerified) {
+        reasons.add('قاعدة المادة ${r.nameAr} (${r.id}) غير موثّقة.');
+      }
+      if (r.quantity.reviewedBy == null) {
+        reasons.add('قاعدة المادة ${r.nameAr} (${r.id}) بلا مراجِع.');
+      }
+    }
     return reasons;
   }
 
@@ -841,6 +887,7 @@ final class WorkshopCatalogue {
       examples: s.examples,
       steelRules: s.steelRules,
       accessoryRules: s.accessoryRules,
+      consumableRules: s.consumableRules,
       approvedBy: approvedBy,
       glassGramsPerSquareMetre: s.glassGramsPerSquareMetre,
     );
@@ -933,6 +980,10 @@ final class WorkshopCatalogue {
             for (final r in source.accessoryRules)
               AccessoryRule.fromJson(r.toJson()),
           ],
+          consumableRules: [
+            for (final r in source.consumableRules)
+              ConsumableRule.fromJson(r.toJson()),
+          ],
           glassGramsPerSquareMetre: source.glassGramsPerSquareMetre,
           // A copy is experimental, so it has no approver.
         ),
@@ -967,24 +1018,44 @@ Map<String, Object?> migrateCatalogueJson(Map<String, Object?> json) {
   }
   final version = json['version'];
   if (version == catalogueFormatVersion) return json;
-  if (version == 5) return _formatFiveToSix(json);
-  if (version == 4) return _formatFiveToSix(_formatFourToFive(json));
-  if (version == 3) {
-    return _formatFiveToSix(_formatFourToFive(_formatThreeToFour(json)));
-  }
-  if (version == 2) {
-    return _formatFiveToSix(
-      _formatFourToFive(_formatThreeToFour(_formatTwoToThree(json))),
-    );
-  }
-  if (version != 1) {
+  if (version is! int || version < 1 || version > catalogueFormatVersion) {
     throw FormatException('Unsupported catalogue version $version');
   }
-  return _formatFiveToSix(
-    _formatFourToFive(
-      _formatThreeToFour(_formatTwoToThree(_formatOneToTwo(json))),
-    ),
-  );
+  // Each step takes exactly the previous format, so older files chain.
+  final steps = <Map<String, Object?> Function(Map<String, Object?>)>[
+    _formatOneToTwo,
+    _formatTwoToThree,
+    _formatThreeToFour,
+    _formatFourToFive,
+    _formatFiveToSix,
+    _formatSixToSeven,
+  ];
+  var doc = json;
+  for (final step in steps.skip(version - 1)) {
+    doc = step(doc);
+  }
+  return doc;
+}
+
+/// Format 6 -> 7: each system version gains empty `consumableRules`.
+/// Prices are not in the catalogue (they belong to purchase conversions),
+/// so nothing else changes and nothing is guessed.
+Map<String, Object?> _formatSixToSeven(Map<String, Object?> json) {
+  final systems = json['systems'];
+  if (systems is! List<Object?>) throw const FormatException('Invalid systems');
+  return {
+    ...json,
+    'version': 7,
+    'systems': [
+      for (final s in systems)
+        if (s is Map<String, Object?>)
+          s.containsKey('consumableRules')
+              ? throw const FormatException('Format 6 has no consumable rules')
+              : {...s, 'consumableRules': <Object?>[]}
+        else
+          throw const FormatException('Invalid systems row'),
+    ],
+  };
 }
 
 /// Format 5 -> 6: systems gain `glassGramsPerSquareMetre: null`, each

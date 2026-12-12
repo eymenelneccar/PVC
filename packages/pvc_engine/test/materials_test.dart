@@ -301,10 +301,10 @@ void main() {
   });
 
   group('catalogue storage', () {
-    test('rules round-trip through JSON (format 6)', () {
+    test('rules round-trip through JSON (current format)', () {
       final c = _catalogue();
       final text = jsonEncode(c.toJson());
-      expect(text, contains('"version":6'));
+      expect(text, contains('"version":$catalogueFormatVersion'));
       final back = WorkshopCatalogue.fromJson(
         jsonDecode(text) as Map<String, Object?>,
       );
@@ -423,7 +423,8 @@ void main() {
             {...(s as Map<String, Object?>)}
               ..remove('steelRules')
               ..remove('accessoryRules')
-              ..remove('glassGramsPerSquareMetre'),
+              ..remove('glassGramsPerSquareMetre')
+              ..remove('consumableRules'),
         ],
         'profiles': [
           for (final p in current['profiles']! as List)

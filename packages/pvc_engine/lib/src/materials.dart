@@ -11,6 +11,7 @@ import 'formula.dart';
 import 'grid.dart';
 import 'models.dart';
 import 'system_definition.dart';
+import 'units.dart';
 
 final _ruleId = RegExp(r'^[A-Za-z0-9_.-]{1,100}$');
 
@@ -160,7 +161,32 @@ final accessoryVocabulary = FormulaVocabulary([
     FormulaUnit.count,
     'وزن الضلفة مع زجاجها (كغ، مقرّب للأعلى)',
   ),
+  // W1.7: window-wide lengths for gaskets, screws and silicone. Added at the
+  // end so existing rules and their saved expressions keep their meaning.
+  FormulaVariable('framePerimeter', FormulaUnit.mm, 'محيط الحلق الخارجي'),
+  FormulaVariable('frameLength', FormulaUnit.mm, 'مجموع أطوال قطع الحلق'),
+  FormulaVariable('mullionLength', FormulaUnit.mm, 'مجموع أطوال قطع القاطع'),
+  FormulaVariable('glassPerimeter', FormulaUnit.mm, 'محيط زجاج الخانة'),
+  FormulaVariable('totalGlassPerimeter', FormulaUnit.mm, 'محيط كل زجاج الشباك'),
+  FormulaVariable('sashCount', FormulaUnit.count, 'عدد الضلف في الشباك'),
+  FormulaVariable('steelPieces', FormulaUnit.count, 'عدد قطع الحديد في الشباك'),
 ]);
+
+/// Variables of [accessoryVocabulary] that describe the whole window; they
+/// are the only ones available to a [ConsumableScope.window] rule.
+const windowVariables = {
+  'windowWidth',
+  'windowHeight',
+  'framePerimeter',
+  'frameLength',
+  'mullionLength',
+  'totalGlassPerimeter',
+  'sashCount',
+  'steelPieces',
+};
+
+/// Consumables use the same variables as accessories.
+FormulaVocabulary get consumableVocabulary => accessoryVocabulary;
 
 /// Whether an accessory has its own colour or takes the profile colour of
 /// the window (plan #9: handle and hinge covers in the profile colour).
@@ -311,6 +337,176 @@ final class AccessoryRule {
   }
 }
 
+// -------------------------------------------------------------- consumables
+
+/// Where a consumable rule is evaluated: once per window, or once per cell
+/// whose opening is in the rule's openings.
+enum ConsumableScope {
+  window,
+  cell;
+
+  String get labelAr => switch (this) {
+    ConsumableScope.window => 'لكل شباك',
+    ConsumableScope.cell => 'لكل خانة',
+  };
+}
+
+/// Units a consumable rule may use. A metre rule's formula gives a length
+/// (mm, e.g. `sashPerimeter`); the others give a plain number of that unit.
+const consumableUnits = {
+  UsageUnit.metre,
+  UsageUnit.piece,
+  UsageUnit.kilogram,
+  UsageUnit.litre,
+};
+
+/// A material consumed in a unit other than whole pieces (plan #10, #11):
+/// gasket metres from a perimeter, screws from a formula, silicone from a
+/// perimeter. Quantity = formula × (100 + [wastePercent]) / 100, kept as an
+/// exact rational in [usageUnit]; it is rounded only when buying
+/// ([purchaseList]). Nothing is defaulted: every value comes from the
+/// workshop, and a new rule's evidence is «assumption» until its source is
+/// entered and verified.
+final class ConsumableRule {
+  ConsumableRule({
+    required this.id,
+    required this.materialCode,
+    required this.nameAr,
+    required this.usageUnit,
+    required this.scope,
+    required this.quantity,
+    required this.wastePercent,
+    Set<OpeningMode> openings = const {},
+    List<RangeCondition> conditions = const [],
+    this.colour = AccessoryColour.fixed,
+  }) : openings = Set.unmodifiable(openings),
+       conditions = List.unmodifiable(conditions) {
+    _checkId(id, 'id');
+    _checkText(materialCode, 'materialCode');
+    _checkText(nameAr, 'nameAr');
+    if (!consumableUnits.contains(usageUnit)) {
+      throw ArgumentError.value(usageUnit, 'usageUnit', 'Not a consumable');
+    }
+    if (wastePercent < 0 || wastePercent > 100) {
+      throw ArgumentError.value(wastePercent, 'wastePercent', '0..100');
+    }
+    switch (scope) {
+      case ConsumableScope.cell when openings.isEmpty:
+        throw ArgumentError('Choose at least one opening');
+      case ConsumableScope.window when openings.isNotEmpty:
+        throw ArgumentError('A window rule has no openings');
+      default:
+    }
+    final expected = usageUnit == UsageUnit.metre
+        ? FormulaUnit.mm
+        : FormulaUnit.count;
+    if (quantity.resultUnit != expected) {
+      throw ArgumentError(
+        'A ${usageUnit.name} rule needs a ${expected.name} formula',
+      );
+    }
+    try {
+      compiled = quantity.compile(consumableVocabulary);
+    } on FormulaException catch (e) {
+      throw ArgumentError('Consumable ${quantity.id}: $e');
+    }
+    if (scope == ConsumableScope.window) {
+      final used = {
+        ...compiled.variables,
+        for (final c in conditions) c.variable,
+      };
+      final cellOnly = used.difference(windowVariables);
+      if (cellOnly.isNotEmpty) {
+        throw ArgumentError(
+          'A window rule cannot use cell variables: ${cellOnly.join(', ')}',
+        );
+      }
+    }
+  }
+
+  final String id;
+  final String materialCode;
+  final String nameAr;
+  final UsageUnit usageUnit;
+  final ConsumableScope scope;
+
+  /// Empty for [ConsumableScope.window].
+  final Set<OpeningMode> openings;
+  final List<RangeCondition> conditions;
+
+  /// mm for a metre rule, a count otherwise. Its provenance is the rule's.
+  final SourcedFormula quantity;
+
+  /// Whole percent added for waste (0–100).
+  final int wastePercent;
+  final AccessoryColour colour;
+  late final CompiledFormula compiled;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'materialCode': materialCode,
+    'nameAr': nameAr,
+    'usageUnit': usageUnit.name,
+    'scope': scope.name,
+    'openings': [
+      for (final m in OpeningMode.values)
+        if (openings.contains(m)) m.name,
+    ],
+    'conditions': [for (final c in conditions) c.toJson()],
+    'quantity': quantity.toJson(),
+    'wastePercent': wastePercent,
+    'colour': colour.name,
+  };
+
+  static ConsumableRule fromJson(Map<String, Object?> json) {
+    _exactKeys(json, {
+      'id',
+      'materialCode',
+      'nameAr',
+      'usageUnit',
+      'scope',
+      'openings',
+      'conditions',
+      'quantity',
+      'wastePercent',
+      'colour',
+    }, 'consumable rule');
+    T pick<T extends Enum>(List<T> values, String key) => values.firstWhere(
+      (v) => v.name == json[key],
+      orElse: () => throw FormatException('Invalid $key'),
+    );
+    try {
+      return ConsumableRule(
+        id: _f<String>(json, 'id'),
+        materialCode: _f<String>(json, 'materialCode'),
+        nameAr: _f<String>(json, 'nameAr'),
+        usageUnit: pick(UsageUnit.values, 'usageUnit'),
+        scope: pick(ConsumableScope.values, 'scope'),
+        openings: {
+          for (final o in _f<List<Object?>>(json, 'openings'))
+            OpeningMode.values.firstWhere(
+              (m) => m.name == o,
+              orElse: () => throw const FormatException('Invalid opening'),
+            ),
+        },
+        conditions: [
+          for (final c in _f<List<Object?>>(json, 'conditions'))
+            c is Map<String, Object?>
+                ? RangeCondition.fromJson(c)
+                : throw const FormatException('Invalid condition'),
+        ],
+        quantity: SourcedFormula.fromJson(
+          _f<Map<String, Object?>>(json, 'quantity'),
+        ),
+        wastePercent: _f<int>(json, 'wastePercent'),
+        colour: pick(AccessoryColour.values, 'colour'),
+      );
+    } on ArgumentError catch (e) {
+      throw FormatException('Invalid consumable rule: ${e.message}');
+    }
+  }
+}
+
 // ---------------------------------------------------------------- results
 
 /// Profile usage for one piece role, by catalogue profile.
@@ -344,6 +540,8 @@ final class SteelLine {
     required this.lengthMm,
     required this.quantity,
     required this.provenance,
+    this.role,
+    this.axis,
   });
   final String ruleId;
   final String steelCode;
@@ -351,6 +549,10 @@ final class SteelLine {
   final String profileCode;
   final int lengthMm;
   final int quantity;
+
+  /// Piece the steel goes into (frame, sash or mullion and its axis).
+  final PieceRole? role;
+  final PieceAxis? axis;
 
   /// Where the steel end deduction comes from.
   final Provenance provenance;
@@ -389,16 +591,55 @@ final class AccessoryLine {
   final String? colour;
 }
 
+/// A consumable (gasket, screws, silicone…) for all windows, in the rule's
+/// unit, NOT rounded: rounding happens when buying.
+final class ConsumableLine {
+  const ConsumableLine({
+    required this.ruleId,
+    required this.materialCode,
+    required this.nameAr,
+    required this.usageUnit,
+    required this.netQuantity,
+    required this.wastePercent,
+    required this.quantity,
+    required this.provenance,
+    required this.expression,
+    required this.conditionsAr,
+    this.colour,
+  });
+  final String ruleId;
+  final String materialCode;
+  final String nameAr;
+  final UsageUnit usageUnit;
+
+  /// Formula total before waste (metres for a metre rule).
+  final Rational netQuantity;
+  final int wastePercent;
+
+  /// [netQuantity] × (100 + [wastePercent]) / 100, exact.
+  final Rational quantity;
+  final Provenance provenance;
+  final String expression;
+
+  /// Scope, openings and conditions, in Arabic.
+  final String conditionsAr;
+  final String? colour;
+}
+
 final class MaterialsCalculation {
   const MaterialsCalculation({
     required this.profiles,
     required this.steel,
     required this.accessories,
     required this.unresolved,
+    this.consumables = const [],
   });
   final List<ProfileLine> profiles;
   final List<SteelLine> steel;
   final List<AccessoryLine> accessories;
+
+  /// Gaskets, screws, silicone… (W1.7), exact quantities in their units.
+  final List<ConsumableLine> consumables;
 
   /// Arabic, one line per thing that could not be determined.
   final List<String> unresolved;
@@ -464,11 +705,15 @@ String accessoryConditionsAr(AccessoryRule rule) {
 /// [glassGramsPerSquareMetre]; without them a rule that uses it is
 /// unresolved, never guessed. [profileColour] is the window's profile
 /// colour for [AccessoryColour.followsProfile] rules.
+///
+/// [consumableRules] (W1.7) give exact quantities in their own unit, with
+/// waste added and nothing rounded; they share the accessory variables.
 MaterialsCalculation calculateMaterials(
   GridWindowCalculation calc, {
   required List<MaterialProfile> profiles,
   List<SteelRule> steelRules = const [],
   List<AccessoryRule> accessoryRules = const [],
+  List<ConsumableRule> consumableRules = const [],
   int? glassGramsPerSquareMetre,
   String? profileColour,
 }) {
@@ -513,6 +758,7 @@ MaterialsCalculation calculateMaterials(
 
   // ---- steel
   final steel = <SteelLine>[];
+  var steelPiecesPerWindow = 0;
   for (final rule in steelRules) {
     final entry = profileOf.entries
         .where((e) => e.value.id == rule.profileId)
@@ -531,6 +777,7 @@ MaterialsCalculation calculateMaterials(
         );
         continue;
       }
+      steelPiecesPerWindow += piece.quantityPerWindow;
       steel.add(
         SteelLine(
           ruleId: rule.id,
@@ -540,6 +787,8 @@ MaterialsCalculation calculateMaterials(
           lengthMm: length,
           quantity: piece.totalQuantity,
           provenance: rule.endDeduction.provenance,
+          role: piece.role,
+          axis: piece.axis,
         ),
       );
     }
@@ -576,6 +825,62 @@ MaterialsCalculation calculateMaterials(
     return (micrograms + perKg - 1) ~/ perKg;
   }
 
+  // ---- variables: window-wide, then per cell
+  int perWindowLength(PieceRole role) => calc.pieces
+      .where((p) => p.role == role)
+      .fold(0, (s, p) => s + p.finishedLengthMm * p.quantityPerWindow);
+  final windowValues = <String, Object>{
+    'windowWidth': calc.measuredWidthMm,
+    'windowHeight': calc.measuredHeightMm,
+    'framePerimeter': 2 * (calc.measuredWidthMm + calc.measuredHeightMm),
+    'frameLength': perWindowLength(PieceRole.frame),
+    'mullionLength': perWindowLength(PieceRole.mullion),
+    'totalGlassPerimeter': calc.cells.fold<int>(
+      0,
+      (s, c) => s + 2 * (c.glassWidthMm + c.glassHeightMm),
+    ),
+    'sashCount': calc.cells.where((c) => c.sashWidthMm != null).length,
+    'steelPieces': steelPiecesPerWindow,
+  };
+  Map<String, Object> cellValues(GridCellResult cell) => {
+    ...windowValues,
+    'cellWidth': cell.spanWidthMm,
+    'cellHeight': cell.spanHeightMm,
+    'glassWidth': cell.glassWidthMm,
+    'glassHeight': cell.glassHeightMm,
+    'glassPerimeter': 2 * (cell.glassWidthMm + cell.glassHeightMm),
+    'sashWidth': ?cell.sashWidthMm,
+    'sashHeight': ?cell.sashHeightMm,
+    if ((cell.sashWidthMm, cell.sashHeightMm) case (final w?, final h?))
+      'sashPerimeter': 2 * (w + h),
+    'sashWeightKg': ?sashWeightKg(cell),
+  };
+  String missing(String variable) =>
+      variable == 'sashWeightKg' && weightMissingAr != null
+      ? 'وزن الضلفة غير معروف: $weightMissingAr.'
+      : '«$variable» غير متاح.';
+
+  /// null = applies; otherwise a skip (no message) or a failure message.
+  ({bool applies, String? problem}) check(
+    List<RangeCondition> conditions,
+    CompiledFormula formula,
+    Map<String, Object> values,
+  ) {
+    for (final c in conditions) {
+      final v = values[c.variable];
+      if (v == null) return (applies: false, problem: missing(c.variable));
+      if (!c.matches(v as int)) return (applies: false, problem: null);
+    }
+    final absent = formula.variables
+        .where((v) => !values.containsKey(v))
+        .firstOrNull;
+    if (absent != null) return (applies: false, problem: missing(absent));
+    return (applies: true, problem: null);
+  }
+
+  String cellWhere(GridCellResult cell) =>
+      'عمود ${cell.column + 1} · خانة ${cell.row + 1}';
+
   // ---- accessories (per cell, then times the window quantity)
   final totals = <String, int>{};
   for (final rule in accessoryRules) {
@@ -583,47 +888,15 @@ MaterialsCalculation calculateMaterials(
     var failed = false;
     for (final cell in calc.cells) {
       if (!rule.openings.contains(cell.opening)) continue;
-      final values = <String, Object>{
-        'windowWidth': calc.measuredWidthMm,
-        'windowHeight': calc.measuredHeightMm,
-        'cellWidth': cell.spanWidthMm,
-        'cellHeight': cell.spanHeightMm,
-        'glassWidth': cell.glassWidthMm,
-        'glassHeight': cell.glassHeightMm,
-        'sashWidth': ?cell.sashWidthMm,
-        'sashHeight': ?cell.sashHeightMm,
-        if ((cell.sashWidthMm, cell.sashHeightMm) case (final w?, final h?))
-          'sashPerimeter': 2 * (w + h),
-        'sashWeightKg': ?sashWeightKg(cell),
-      };
-      final where = 'عمود ${cell.column + 1} · خانة ${cell.row + 1}';
-      String missing(String variable) =>
-          variable == 'sashWeightKg' && weightMissingAr != null
-          ? 'وزن الضلفة غير معروف: $weightMissingAr.'
-          : '«$variable» غير متاح.';
-      var applies = true;
-      for (final c in rule.conditions) {
-        final v = values[c.variable];
-        if (v == null) {
-          unresolved.add('${rule.nameAr} ($where): ${missing(c.variable)}');
-          applies = false;
-          failed = true;
-          break;
-        }
-        if (!c.matches(v as int)) {
-          applies = false;
-          break;
-        }
-      }
-      if (!applies) continue;
-      final absent = rule.compiled.variables
-          .where((v) => !values.containsKey(v))
-          .firstOrNull;
-      if (absent != null) {
-        unresolved.add('${rule.nameAr} ($where): ${missing(absent)}');
+      final values = cellValues(cell);
+      final where = cellWhere(cell);
+      final c = check(rule.conditions, rule.compiled, values);
+      if (c.problem != null) {
+        unresolved.add('${rule.nameAr} ($where): ${c.problem}');
         failed = true;
         continue;
       }
+      if (!c.applies) continue;
       try {
         final q = rule.compiled.evaluate(values).value;
         if (!q.isInteger || q.numerator.isNegative) {
@@ -670,10 +943,97 @@ MaterialsCalculation calculateMaterials(
         ),
   ];
 
+  // ---- consumables: exact rationals in the rule's unit, waste added
+  final consumables = <ConsumableLine>[];
+  final perMetre = Rational.fromInt(1000);
+  for (final rule in consumableRules) {
+    var perWindow = Rational.fromInt(0);
+    var failed = false;
+    final places = rule.scope == ConsumableScope.window
+        ? [(null, windowValues, 'الشباك')]
+        : [
+            for (final cell in calc.cells)
+              if (rule.openings.contains(cell.opening))
+                (cell, cellValues(cell), cellWhere(cell)),
+          ];
+    for (final (_, values, where) in places) {
+      final c = check(rule.conditions, rule.compiled, values);
+      if (c.problem != null) {
+        unresolved.add('${rule.nameAr} ($where): ${c.problem}');
+        failed = true;
+        continue;
+      }
+      if (!c.applies) continue;
+      try {
+        final q = rule.compiled.evaluate(values).value;
+        if (q.numerator.isNegative) {
+          unresolved.add('${rule.nameAr} ($where): الكمية $q سالبة.');
+          failed = true;
+          continue;
+        }
+        perWindow =
+            perWindow + (rule.usageUnit == UsageUnit.metre ? q / perMetre : q);
+      } on FormulaException catch (e) {
+        unresolved.add('${rule.nameAr} ($where): ${e.messageAr}');
+        failed = true;
+      }
+    }
+    if (failed || perWindow.isZero) continue;
+    if (rule.colour == AccessoryColour.followsProfile &&
+        profileColour == null) {
+      unresolved.add(
+        '${rule.nameAr}: لونه يتبع لون القطاع، ولون القطاع غير محدد.',
+      );
+      continue;
+    }
+    final net = perWindow * Rational.fromInt(calc.windowQuantity);
+    consumables.add(
+      ConsumableLine(
+        ruleId: rule.id,
+        materialCode: rule.materialCode,
+        nameAr: rule.nameAr,
+        usageUnit: rule.usageUnit,
+        netQuantity: net,
+        wastePercent: rule.wastePercent,
+        quantity:
+            net *
+            Rational(BigInt.from(100 + rule.wastePercent), BigInt.from(100)),
+        provenance: rule.quantity.provenance,
+        expression: rule.quantity.expression,
+        conditionsAr: consumableConditionsAr(rule),
+        colour: rule.colour == AccessoryColour.followsProfile
+            ? profileColour
+            : null,
+      ),
+    );
+  }
+
   return MaterialsCalculation(
     profiles: List.unmodifiable(profileLines),
     steel: List.unmodifiable(steel),
     accessories: List.unmodifiable(accessories),
+    consumables: List.unmodifiable(consumables),
     unresolved: List.unmodifiable(unresolved),
   );
 }
+
+String _conditionsAr(List<RangeCondition> conditions) => [
+  for (final c in conditions)
+    '${accessoryVocabulary[c.variable]?.labelAr ?? c.variable} '
+        '${switch ((c.min, c.max)) {
+          (final a?, final b?) => 'من $a إلى $b',
+          (final a?, null) => 'من $a فأكثر',
+          (null, final b?) => 'حتى $b',
+          _ => '',
+        }}',
+].join(' · ');
+
+/// Scope, openings, waste and conditions of [rule] in Arabic.
+String consumableConditionsAr(ConsumableRule rule) => [
+  rule.scope == ConsumableScope.window
+      ? rule.scope.labelAr
+      : '${rule.scope.labelAr}: ${[for (final m in OpeningMode.values)
+          if (rule.openings.contains(m)) _openingAr(m)].join('، ')}',
+  'هالك ${rule.wastePercent}%',
+  if (rule.conditions.isNotEmpty) _conditionsAr(rule.conditions),
+].join(' · ');

@@ -357,7 +357,7 @@ void main() {
       final c = WorkshopCatalogue.fromJson(
         jsonDecode(jsonEncode(five)) as Map<String, Object?>,
       );
-      expect(c.toJson()['version'], 6);
+      expect(c.toJson()['version'], catalogueFormatVersion);
       expect(c.systems.single.glassGramsPerSquareMetre, isNull);
       expect(c.profiles.single.weightGramsPerMetre, isNull);
       expect(

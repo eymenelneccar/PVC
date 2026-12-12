@@ -318,7 +318,8 @@ void main() {
                 ..remove('approvedBy')
                 ..remove('steelRules')
                 ..remove('accessoryRules')
-                ..remove('glassGramsPerSquareMetre'),
+                ..remove('glassGramsPerSquareMetre')
+                ..remove('consumableRules'),
           ],
           'profiles': [
             for (final p in three['profiles']! as List)
