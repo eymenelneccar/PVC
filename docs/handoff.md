@@ -3887,3 +3887,36 @@ Idea from Windowmaker's customer → quote → item flow, made simpler.
   (process-level check; catalogue format 6 → 7 migration covered by tests,
   not run against the owner's real database here).
 - Merged into main.
+
+## W1.10 calibration from one cut window — 2026-12-12 (Claude, merged to main)
+
+Why: Syrian workshops cut from memory; their profiles (e.g. REY PEN, made in
+Syria) have no catalogue, and ENDERPEN's public technical catalogue has
+profile codes and steel but no cutting deductions. So the workshop's own
+cut window is the source.
+- Engine `calibration.dart`: `calibrateFromWindow(WindowCalibrationInput)`
+  works back: weld = (frame cut − frame outer) ÷ 2 (or given); sash finished
+  = sash cut − 2 × weld; sash at frame = (frame − sash) ÷ 2; glass per side =
+  (sash − glass) ÷ 2; mullion at frame = (height − mullion cut) ÷ 2. Odd or
+  negative differences are refused (`CalibrationException.messageAr`),
+  never rounded; width/height disagreement → warning, width used.
+  `WorkshopCatalogue.applyCalibration` makes a NEW experimental version:
+  calibrated values with evidence `workshopVerified` and the working in the
+  note; unmeasured values (sash/mullion at mullion, fixed glass, angles)
+  kept from the base; the base version's examples NOT copied (they were
+  evidence for the old numbers); the measured window becomes the examples
+  (sash width/height, glass width/height, mullion, frame cut).
+- App `calibration_wizard_page.dart`: 6 steps (before, frame + weld or frame
+  cut, sash cuts, glass, optional mullion, result with workings and
+  warnings, version name + source) with a drawing that highlights the part
+  being measured. Opened from the system card «معايرة من شباك مقصوص»
+  (owner PIN). Arabic-Indic digits accepted.
+- Tests: engine `calibration_test.dart` (10), app
+  `calibration_wizard_test.dart` (2, 390 px). Engine 452 passed; app 271
+  passed, 4 skipped; Windows build OK and exe started. Wizard not looked at
+  by eye in the running app.
+- Plan: W1.10 added (done). Owner's question sheet for the master:
+  Claude Docs «أسئلة المعلّم: خصومات القص».
+- Next: a shared library where calibrated systems from several workshops
+  agree (needs W4 server and consent); list of common Turkish systems with
+  public profile codes as starting points «تحتاج معايرة».

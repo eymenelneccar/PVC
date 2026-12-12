@@ -2,6 +2,7 @@ import 'system_edits.dart';
 import 'material_rules_page.dart';
 import 'version_checks_page.dart';
 import 'expression_sandbox.dart';
+import 'calibration_wizard_page.dart';
 import 'formula_editor_page.dart';
 import 'formula_editor.dart';
 import 'dart:convert';
@@ -580,6 +581,33 @@ class _CataloguePageState extends State<CataloguePage> {
                                               await _load();
                                             },
                                       child: const Text('الأمثلة والاعتماد'),
+                                    ),
+                                    TextButton.icon(
+                                      key: ValueKey(
+                                        'calibrate-${system.id}-${system.version}',
+                                      ),
+                                      onPressed: _busy
+                                          ? null
+                                          : () async {
+                                              if (!await _owner() ||
+                                                  !context.mounted) {
+                                                return;
+                                              }
+                                              await Navigator.push(
+                                                context,
+                                                MaterialPageRoute<void>(
+                                                  builder: (_) =>
+                                                      CalibrationWizardPage(
+                                                        repository:
+                                                            widget.repository,
+                                                        versionKey: system.key,
+                                                      ),
+                                                ),
+                                              );
+                                              await _load();
+                                            },
+                                      icon: const Icon(Icons.straighten),
+                                      label: const Text('معايرة من شباك مقصوص'),
                                     ),
                                     TextButton(
                                       onPressed: _busy
