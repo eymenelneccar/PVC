@@ -14,9 +14,13 @@ import '../designer/designer_page.dart';
 import '../preview/preview_page.dart';
 import '../appointments/appointment_page.dart';
 import '../owner/worker_gate.dart';
+import 'order_cards.dart';
 import 'order_control_section.dart';
 import 'order_quote_page.dart';
 import 'orders_page.dart' show CustomerDialog;
+import '../../data/order_quote_repository.dart';
+import '../../data/pricing_models.dart';
+import '../../data/quote_repository.dart';
 import '../help/help_widgets.dart';
 import '../help/help_texts.dart';
 
@@ -36,6 +40,15 @@ class _OrderPageState extends State<OrderPage> {
   Order? order;
   Customer? customer;
   List<OrderLine> lines = [];
+
+  /// Saved design of each line (same order as [lines]); null if unreadable.
+  List<GridWindowDesign?> drawings = [];
+
+  /// Estimated price of each line and of the order from the pricing
+  /// settings (a live estimate, not an issued quote).
+  List<Money>? linePrices;
+  Money? estimate;
+  String? priceProblem;
   String? error;
   int moneyToken = 0;
   AppointmentView? next;
@@ -52,11 +65,54 @@ class _OrderPageState extends State<OrderPage> {
       final c = await repo.customer(o.customerId);
       final l = await repo.lines(o.id);
       final n = await AppointmentRepository(designs.db).nextForOrder(o.id);
+      final snapshots = <DesignSnapshot?>[];
+      for (final line in l) {
+        try {
+          snapshots.add((await designs.load(line.designId)).$2);
+        } on Object {
+          snapshots.add(null);
+        }
+      }
+      List<Money>? prices;
+      Money? total;
+      String? problem;
+      if (l.isNotEmpty && snapshots.every((s) => s != null)) {
+        try {
+          final q = OrderQuoteInput(
+            fields: await QuoteRepository(designs.db).settings(),
+            items: [
+              for (final (i, line) in l.indexed)
+                OrderQuoteItem(
+                  title: line.title,
+                  location: line.location,
+                  design: snapshots[i]!,
+                ),
+            ],
+            extras: const [],
+          ).calculate();
+          prices = [
+            for (final ql in q.lines.where((x) => !x.isExtra)) ql.total,
+          ];
+          total = q.total;
+        } on PricingException catch (e) {
+          problem = e.messageAr;
+        } on FormatException catch (e) {
+          problem = e.message;
+        } on Object {
+          problem = 'أكمل إعدادات التسعير لرؤية السعر التقديري.';
+        }
+      }
       if (mounted) {
         setState(() {
           order = o;
           customer = c;
           lines = l;
+          drawings = [for (final s in snapshots) s?.design];
+          linePrices = prices != null && prices.length == l.length
+              ? prices
+              : null;
+          estimate = total;
+          priceProblem = problem;
           next = n;
           error = null;
         });
@@ -97,6 +153,24 @@ class _OrderPageState extends State<OrderPage> {
         await repo.addDesign(widget.orderId, id);
       }
     });
+  }
+
+  /// «بند جديد»: pick the product type first (window, saved design, or a
+  /// type that is still «قريباً»).
+  Future<void> newItem() async {
+    final kind = await showDialog<ProductKind>(
+      context: context,
+      builder: (_) => const ProductPickerDialog(),
+    );
+    if (kind == null || !mounted) return;
+    switch (kind) {
+      case ProductKind.window:
+        await drawNewItem();
+      case ProductKind.savedDesign:
+        await addDesigns();
+      case _:
+        break;
+    }
   }
 
   /// «رسم بند جديد»: asks where it goes once, then opens the designer for
@@ -267,6 +341,72 @@ class _OrderPageState extends State<OrderPage> {
 
   /// [worker]: read only, with no money, quote, production, statement,
   /// edits or deletion (AGENT-016 part 4).
+  /// The order's estimated total, always above the items (owner only).
+  Widget totalBar() => Container(
+    key: const ValueKey('order-total-bar'),
+    margin: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.primary,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Row(
+      children: [
+        const Icon(Icons.calculate_outlined, color: Colors.white),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            estimate == null
+                ? (priceProblem ?? 'السعر التقديري غير متاح.')
+                : 'المجموع التقديري: ${moneyText(estimate!)}',
+            key: const ValueKey('order-estimate'),
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+              fontSize: 16,
+            ),
+          ),
+        ),
+        TextButton(
+          onPressed: openQuote,
+          style: TextButton.styleFrom(foregroundColor: Colors.white),
+          child: const Text('عرض السعر'),
+        ),
+      ],
+    ),
+  );
+
+  Widget itemMenu(OrderLine l, int i, {required bool worker}) =>
+      PopupMenuButton<String>(
+        tooltip: 'خيارات البند',
+        onSelected: (v) => switch (v) {
+          'up' => guard(() => repo.move(l.itemId, -1)),
+          'down' => guard(() => repo.move(l.itemId, 1)),
+          'place' => editLocation(l),
+          'preview' => Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder: (_) =>
+                  PreviewPage(storage: widget.storage, designId: l.designId),
+            ),
+          ),
+          _ => guard(() => repo.removeItem(l.itemId)),
+        },
+        itemBuilder: (_) => [
+          const PopupMenuItem(value: 'preview', child: Text('معاينة ملوّنة')),
+          if (!worker) ...[
+            const PopupMenuItem(value: 'place', child: Text('المكان')),
+            if (i > 0) const PopupMenuItem(value: 'up', child: Text('لأعلى')),
+            if (i < lines.length - 1)
+              const PopupMenuItem(value: 'down', child: Text('لأسفل')),
+            const PopupMenuItem(
+              value: 'remove',
+              child: Text('إزالة من الطلبية'),
+            ),
+          ],
+        ],
+      );
+
   Widget _page(BuildContext context, {required bool worker}) {
     final o = order;
     final c = customer;
@@ -363,92 +503,73 @@ class _OrderPageState extends State<OrderPage> {
               child: Text('ملاحظات: ${o.notes}'),
             ),
           const SizedBox(height: 16),
-          Text(
-            'البنود (${lines.length})',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          if (!worker)
-            Wrap(
-              spacing: 4,
-              children: [
-                TextButton.icon(
-                  key: const ValueKey('draw-new-item'),
-                  onPressed: drawNewItem,
-                  icon: const Icon(Icons.draw_outlined),
-                  label: const Text('رسم بند جديد'),
-                ),
+          if (!worker && lines.isNotEmpty) totalBar(),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              Text(
+                'البنود (${lines.length})',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              if (!worker) ...[
                 TextButton.icon(
                   key: const ValueKey('add-designs'),
                   onPressed: addDesigns,
+                  icon: const Icon(Icons.folder_copy_outlined),
+                  label: const Text('تصاميم محفوظة'),
+                ),
+                FilledButton.icon(
+                  key: const ValueKey('draw-new-item'),
+                  onPressed: newItem,
                   icon: const Icon(Icons.add),
-                  label: const Text('إضافة تصاميم'),
+                  label: const Text('بند جديد'),
                 ),
               ],
-            ),
-          if (lines.isEmpty)
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (lines.isEmpty && worker)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 24),
-              child: Text(
-                'لا بنود بعد. ارسم الشبابيك والأبواب واحفظها، ثم أضفها هنا.',
-                textAlign: TextAlign.center,
-              ),
+              child: Text('لا بنود بعد.', textAlign: TextAlign.center),
             ),
-          for (final (i, l) in lines.indexed)
-            Card(
-              key: ValueKey('line-${l.itemId}'),
-              child: ListTile(
-                leading: CircleAvatar(child: Text('${i + 1}')),
-                title: Text(
-                  l.location.isEmpty ? l.title : '${l.title} — ${l.location}',
-                ),
-                subtitle: Text(
-                  '${l.widthMm} × ${l.heightMm} مم · العدد ${l.quantity}'
-                  '${l.hasResult ? '' : ' · بلا حساب تصنيع'}',
-                ),
-                onTap: worker ? null : () => editLocation(l),
-                trailing: PopupMenuButton<String>(
-                  tooltip: 'خيارات البند',
-                  onSelected: (v) => switch (v) {
-                    'up' => guard(() => repo.move(l.itemId, -1)),
-                    'down' => guard(() => repo.move(l.itemId, 1)),
-                    'place' => editLocation(l),
-                    'preview' => Navigator.push<void>(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => PreviewPage(
-                          storage: widget.storage,
-                          designId: l.designId,
-                        ),
+          LayoutBuilder(
+            builder: (context, box) {
+              final columns = (box.maxWidth / 250).floor().clamp(1, 5);
+              final width = (box.maxWidth - 8 * (columns - 1)) / columns;
+              return Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (i, l) in lines.indexed)
+                    SizedBox(
+                      width: width,
+                      child: OrderItemCard(
+                        key: ValueKey('line-${l.itemId}'),
+                        index: i,
+                        line: l,
+                        design: i < drawings.length ? drawings[i] : null,
+                        price: worker ? null : linePrices?[i],
+                        onTap: worker ? null : () => editLocation(l),
+                        menu: itemMenu(l, i, worker: worker),
                       ),
                     ),
-                    _ => guard(() => repo.removeItem(l.itemId)),
-                  },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(
-                      value: 'preview',
-                      child: Text('معاينة ملوّنة'),
+                  if (!worker)
+                    SizedBox(
+                      width: width,
+                      height: lines.isEmpty ? 160 : 252,
+                      child: AddItemCard(
+                        key: const ValueKey('add-item-card'),
+                        onTap: newItem,
+                      ),
                     ),
-                    if (!worker) ...[
-                      const PopupMenuItem(
-                        value: 'place',
-                        child: Text('المكان'),
-                      ),
-                      if (i > 0)
-                        const PopupMenuItem(value: 'up', child: Text('لأعلى')),
-                      if (i < lines.length - 1)
-                        const PopupMenuItem(
-                          value: 'down',
-                          child: Text('لأسفل'),
-                        ),
-                      const PopupMenuItem(
-                        value: 'remove',
-                        child: Text('إزالة من الطلبية'),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
+                ],
+              );
+            },
+          ),
           if (!worker) ...[
             const SizedBox(height: 16),
             FilledButton.icon(

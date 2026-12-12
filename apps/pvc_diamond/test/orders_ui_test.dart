@@ -82,7 +82,24 @@ void main() {
     await settle(t);
     await t.enterText(k('item-location'), 'صالون');
     await tapK(t, 'save-location');
-    expect(find.text('شباك صالون — صالون'), findsOneWidget);
+    // The card shows the place as its heading and the design name below.
+    final firstCard = find
+        .byWidgetPredicate(
+          (w) =>
+              w.key is ValueKey<String> &&
+              RegExp(
+                r'^line-\d+$',
+              ).hasMatch((w.key! as ValueKey<String>).value),
+        )
+        .first;
+    expect(
+      find.descendant(of: firstCard, matching: find.text('صالون')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: firstCard, matching: find.text('شباك صالون')),
+      findsOneWidget,
+    );
 
     // One quote for the whole order.
     await tapK(t, 'order-quote');

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../designer/design_state.dart' show normalizeDigits;
 
 import '../../data/database.dart';
 import '../../data/order_repository.dart';
@@ -214,7 +215,9 @@ class _OrdersPageState extends State<OrdersPage> {
   }
 }
 
-/// Picks an existing customer (or adds one) and names the order.
+/// Step 1 of the customer journey: ONE search box by name or phone. Tap a
+/// match, or add the typed name as a new customer (name and optional phone
+/// only). The order name is optional: «طلبية <الزبون>» by default.
 class NewOrderDialog extends StatefulWidget {
   const NewOrderDialog({required this.repo, super.key});
   final OrderRepository repo;
@@ -224,8 +227,9 @@ class NewOrderDialog extends StatefulWidget {
 
 class _NewOrderDialogState extends State<NewOrderDialog> {
   List<Customer> customers = [];
-  int? customerId;
+  Customer? picked;
   bool newCustomer = false;
+  final search = TextEditingController();
   final name = TextEditingController();
   final phone = TextEditingController();
   final title = TextEditingController();
@@ -246,26 +250,52 @@ class _NewOrderDialogState extends State<NewOrderDialog> {
 
   @override
   void dispose() {
+    search.dispose();
     name.dispose();
     phone.dispose();
     title.dispose();
     super.dispose();
   }
 
+  List<Customer> get matches {
+    final q = normalizeDigits(search.text.trim());
+    if (q.isEmpty) return customers.take(6).toList();
+    return customers
+        .where(
+          (c) =>
+              c.name.contains(q) ||
+              normalizeDigits(c.phone).replaceAll(' ', '').contains(q),
+        )
+        .take(6)
+        .toList();
+  }
+
+  void startNew() => setState(() {
+    newCustomer = true;
+    picked = null;
+    name.text = search.text.trim();
+    error = null;
+  });
+
   Future<void> create() async {
     try {
-      var id = customerId;
+      int id;
+      String customerName;
       if (newCustomer) {
         id = await widget.repo.createCustomer(
           name: name.text,
           phone: phone.text,
         );
-      } else if (id == null) {
-        throw const FormatException('اختر الزبون.');
+        customerName = name.text.trim();
+      } else if (picked case final c?) {
+        id = c.id;
+        customerName = c.name;
+      } else {
+        throw const FormatException('اختر الزبون أو أضفه.');
       }
       final order = await widget.repo.createOrder(
         customerId: id,
-        title: title.text,
+        title: title.text.trim().isEmpty ? 'طلبية $customerName' : title.text,
       );
       if (mounted) Navigator.pop(context, order);
     } on FormatException catch (e) {
@@ -273,69 +303,130 @@ class _NewOrderDialogState extends State<NewOrderDialog> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('طلبية جديدة'),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+  Widget _customerStep() {
+    if (newCustomer) {
+      return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (customers.isNotEmpty)
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('زبون موجود')),
-                ButtonSegment(value: true, label: Text('زبون جديد')),
-              ],
-              selected: {newCustomer},
-              onSelectionChanged: (v) => setState(() => newCustomer = v.first),
-            ),
-          const SizedBox(height: 12),
-          if (newCustomer) ...[
-            TextField(
-              key: const ValueKey('new-customer-name'),
-              controller: name,
-              decoration: const InputDecoration(labelText: 'اسم الزبون'),
-            ),
-            TextField(
-              key: const ValueKey('new-customer-phone'),
-              controller: phone,
-              keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(labelText: 'الهاتف (اختياري)'),
-            ),
-          ] else
-            DropdownButtonFormField<int>(
-              key: const ValueKey('order-customer'),
-              isExpanded: true,
-              initialValue: customerId,
-              decoration: const InputDecoration(labelText: 'الزبون'),
-              items: [
-                for (final c in customers)
-                  DropdownMenuItem(
-                    value: c.id,
-                    child: Text(
-                      c.phone.isEmpty ? c.name : '${c.name} · ${c.phone}',
-                    ),
-                  ),
-              ],
-              onChanged: (v) => setState(() => customerId = v),
-            ),
           TextField(
-            key: const ValueKey('new-order-title'),
-            controller: title,
+            key: const ValueKey('new-customer-name'),
+            controller: name,
+            autofocus: true,
             decoration: const InputDecoration(
-              labelText: 'اسم الطلبية (مثلاً: بيت المزة)',
+              labelText: 'اسم الزبون',
+              prefixIcon: Icon(Icons.person_add_alt_1_outlined),
             ),
           ),
-          if (error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+          TextField(
+            key: const ValueKey('new-customer-phone'),
+            controller: phone,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'الهاتف (اختياري)',
+              prefixIcon: Icon(Icons.phone_outlined),
+            ),
+          ),
+          if (customers.isNotEmpty)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                key: const ValueKey('back-to-search'),
+                onPressed: () => setState(() => newCustomer = false),
+                child: const Text('اختيار زبون موجود بدلاً من ذلك'),
               ),
             ),
         ],
+      );
+    }
+    if (picked case final c?) {
+      return Card(
+        key: const ValueKey('picked-customer'),
+        color: Theme.of(context).colorScheme.primaryContainer,
+        child: ListTile(
+          leading: const Icon(Icons.check_circle),
+          title: Text(c.name),
+          subtitle: c.phone.isEmpty ? null : Text(c.phone),
+          trailing: TextButton(
+            onPressed: () => setState(() => picked = null),
+            child: const Text('تغيير'),
+          ),
+        ),
+      );
+    }
+    final found = matches;
+    final typed = search.text.trim();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          key: const ValueKey('customer-search'),
+          controller: search,
+          autofocus: true,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(
+            labelText: 'الزبون: ابحث بالاسم أو الهاتف',
+            prefixIcon: Icon(Icons.search),
+          ),
+        ),
+        for (final c in found)
+          ListTile(
+            key: ValueKey('pick-customer-${c.id}'),
+            dense: true,
+            leading: const Icon(Icons.person_outline),
+            title: Text(c.name),
+            subtitle: c.phone.isEmpty ? null : Text(c.phone),
+            onTap: () => setState(() {
+              picked = c;
+              error = null;
+            }),
+          ),
+        if (typed.isNotEmpty && found.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 6),
+            child: Text('لا زبون بهذا الاسم أو الرقم.'),
+          ),
+        ListTile(
+          key: const ValueKey('add-new-customer'),
+          dense: true,
+          leading: const Icon(Icons.person_add_alt_1_outlined),
+          title: Text(
+            typed.isEmpty ? 'زبون جديد' : 'إضافة «$typed» كزبون جديد',
+          ),
+          onTap: startNew,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('طلبية جديدة'),
+    content: SizedBox(
+      width: 440,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _customerStep(),
+            const SizedBox(height: 8),
+            TextField(
+              key: const ValueKey('new-order-title'),
+              controller: title,
+              decoration: const InputDecoration(
+                labelText: 'اسم الطلبية (اختياري، مثلاً: بيت المزة)',
+              ),
+            ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+          ],
+        ),
       ),
     ),
     actions: [
@@ -346,7 +437,7 @@ class _NewOrderDialogState extends State<NewOrderDialog> {
       FilledButton(
         key: const ValueKey('create-order'),
         onPressed: create,
-        child: const Text('إنشاء'),
+        child: const Text('إنشاء والانتقال للبنود'),
       ),
     ],
   );
