@@ -3830,3 +3830,45 @@ engine's numbers.
 - Steel lines are not costed per metre beyond their bar purchase lines
   (bars are a lower bound until cut optimisation, and the total says so).
 - No "profile needs steel" warning until the catalogue has such a field.
+
+## W6.14 tile start screen — 2026-12-12 (Claude, merged to main)
+
+- `apps/pvc_diamond/lib/features/home/home_tiles.dart` (new): `HomeTile`,
+  `TileGrid` (6/4/2 units by width), `TileColours` (logo purple/orange,
+  app teal; white text ≥ 4.5:1), `showComingSoon`.
+- `home_page.dart` owner home rebuilt: menu bar on desktop (≥1000 px),
+  «ابدأ / السابق» side panel with the last 5 orders, big «PVC DIAMOND»
+  title + version, today's alerts, then tiles with counts (appointments,
+  cut plans, stock, cheques). «قريباً» tiles explain their plan task:
+  updates W4.11, news W6.12, remote support W6.13, structural W8.7.
+  All old keys kept; worker home unchanged.
+- Test `home_tiles_test.dart` (4). App: analyze clean, 260 passed, 4 skipped.
+  Windows release build OK. Looked at in the browser at 1366×900 and 375×812.
+- Plan rows added: W6.12, W6.13, W6.14 (done), W8.7.
+
+## Customer journey steps 1–2 — 2026-12-12 (Claude, merged to main)
+
+Idea from Windowmaker's customer → quote → item flow, made simpler.
+- **Step 1, customer** (`orders_page.dart` `NewOrderDialog`): one search box
+  by name or phone (Arabic-Indic digits and spaces ignored), up to 6
+  matches; «إضافة «الاسم» كزبون جديد» turns the typed text into a new
+  customer (name + optional phone). The order name is optional and defaults
+  to «طلبية <الزبون>». The old dropdown and segmented switch are gone
+  (`order-customer` key removed; tests updated).
+- **Step 2, order as cards** (`order_cards.dart`, `order_page.dart`): each
+  item is a card with number, place, the design drawn by the designer's
+  `WindowPainter`, size, quantity and (owner only) its estimated price.
+  A total bar above the items shows «المجموع التقديري» from the saved
+  pricing settings (same `OrderQuoteInput.calculate` as the quote; not an
+  issued quote) or the reason it cannot be priced. «بند جديد» (button and
+  last card) opens a product picker: window and saved design work; door
+  W2.10, sliding W2.5, shutter W2.2, shaped W2.4 say «قريباً».
+- Worker mode: no prices, no add buttons (worker tests unchanged and pass).
+- Tests: `customer_journey_test.dart` (4); `orders_ui_test` and
+  `home_owner_test` updated to the new dialog and cards.
+- Checks: app analyze clean, 264 passed, 4 skipped; Windows build OK, exe
+  started. Not looked at by eye in the running app (the web preview has no
+  storage, so the order screen cannot be shown there).
+- Next (steps 3–4): one item editor with the drawing in the middle and side
+  panels (size → system and colour → glass → accessories) with a live price;
+  Arabic quote PDF with each item's drawing, sent by WhatsApp.

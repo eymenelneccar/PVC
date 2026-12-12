@@ -197,7 +197,7 @@ void main() {
 
     // «طلبية جديدة» = the new-order dialog, then the order page.
     await tapK(t, 'home-new-order');
-    await tapK(t, 'order-customer');
+    await enter(t, 'customer-search', 'أبو');
     await t.tap(find.text('أبو محمد').last);
     await settle(t);
     await enter(t, 'new-order-title', 'مطبخ البيت');
@@ -325,6 +325,7 @@ void main() {
     await t.pumpWidget(app(OrderPage(storage: storage, orderId: o)));
     await settle(t);
     await tapK(t, 'draw-new-item');
+    await tapK(t, 'pick-product-window');
     await enter(t, 'new-item-location', 'مطبخ');
     await tapK(t, 'start-new-item');
     expect(find.textContaining('بند جديد'), findsWidgets);
