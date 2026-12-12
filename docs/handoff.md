@@ -3699,3 +3699,134 @@ Branch `claude/accessory-rules`, merged into main after the checks below.
 - Tiers are separate rules; nothing checks that tiers overlap or leave
   gaps. Catalogue CSV import does not read profile weight yet.
 - All test rule values are test-only, not hardware catalogue data.
+
+## W1.7 steel per piece, consumables and material cost — 2026-12-12 (Claude, branch claude/consumables, NOT merged)
+
+Branch `claude/consumables`, based on main `8c3de36` (W1.6). Every other
+`agent/*` and `claude/*` branch was already merged into main, except
+`claude/app-work` and `claude/inventory-engine`, which are older, far behind
+main and hold nothing W1.7 needs, so main was the base.
+
+**Not merged into main.** This work was done on a Linux cloud machine.
+`flutter build windows --release` cannot run here, and the exe was not
+started. The owner's rule (2026-12-12) is to merge only after the Windows
+check passes, so the branch waits for that check.
+
+### What it does
+- **Consumable rules (#10, #11):** new rule type `ConsumableRule` next to
+  steel and accessory rules: material code, name, usage unit (metre, piece,
+  kg or litre), scope (per window, or per cell with its openings),
+  conditions (same `RangeCondition` as accessories), a whole-number waste
+  percent 0..100, colour (fixed or follows the profile) and a sourced
+  formula. A metre rule's formula gives mm and the line shows metres; the
+  other units give a count. Quantity = formula × (100 + waste) / 100, kept as
+  an exact `Rational` in the material list. It is rounded up only in the
+  purchase list, to whole purchase units of that material's conversion.
+  - Gasket: e.g. `sashPerimeter` per hinged cell, a frame rule from
+    `framePerimeter`, a glass bead rule from `glassPerimeter`.
+  - Screws: e.g. `ceil(framePerimeter / 300mm)`, or `steelPieces * 4` for
+    screws per steel piece.
+  - Silicone: metres from `framePerimeter`; the metres per tube come from
+    the material's purchase conversion (1 tube = N m), not from the rule.
+  - A line carries rule ID, formula, scope/openings/waste/conditions in
+    Arabic, colour and source, like an accessory line.
+- **New variables** (added to the end of the accessory vocabulary, so old
+  rules are unchanged): `framePerimeter` (2 × measured W+H), `frameLength`,
+  `mullionLength` (sum of finished lengths × quantity), `glassPerimeter`
+  (the cell's glass), `totalGlassPerimeter`, `sashCount`, `steelPieces`. A
+  window-scope rule may only use window variables; this is checked when the
+  rule is made.
+- **Steel per piece (#4):** steel already worked for any profile role. Steel
+  lines now also carry the piece's role and axis, and the app shows them
+  («ضلفة · أفقي · …»). **No "needs steel" warning was added:** the catalogue
+  has no field that says a profile needs steel, and the task said not to
+  assume one. That field is a decision for the owner.
+- **Purchase prices and material cost:** `UnitConversion.pricePerPurchase`
+  (optional `Money`: integer minor units with a currency; negative refused).
+  Purchase lines carry `unitPrice` and `cost`. `purchaseCost(list)` gives
+  priced lines, per-currency totals (no exchange rate), the unpriced lines
+  («بلا سعر», never counted as zero), the not-costed messages and whether the
+  total is a lower bound (bars before cut optimisation).
+- **App:**
+  - «قواعد المواد»: new button «إضافة مادة استهلاكية» and dialog (ID, code,
+    name, unit, formula, waste, scope and openings, conditions, colour,
+    source). Saved rules have evidence «افتراض»; the list shows unit, waste,
+    formula, conditions, source and evidence; tapping a rule edits it.
+  - Production, «مواد» tab: consumable lines with quantity, unit, rule,
+    conditions and source; steel shows role and axis.
+  - Production, «شراء» tab: consumable lines with name, exact usage, source
+    and whole purchase units, then the material cost panel: each priced
+    line, the total per currency, the «بلا سعر» list by name, and how many
+    items have no conversion. The panel goes through `NotForWorker`, so it
+    is hidden in worker mode.
+  - Workshop settings: a conversion has an optional price and currency;
+    the list shows the price or «بلا سعر شراء»; tapping a conversion edits
+    it with its price.
+  - Catalogue import keeps a price the workshop entered when it replaces a
+    conversion with the same purchase unit, usage unit and ratio; if any of
+    those changed, the price is dropped (the material shows as unpriced).
+
+### The 1200×1500 example (test values only)
+Engine test `consumables_test.dart`, one hinged window 1200×1500 with a test
+system (sash 1132×1432). Rules: gasket per hinged cell `sashPerimeter`,
+waste 5%; screws per window `ceil(framePerimeter / 300mm)`, waste 0;
+silicone per window `framePerimeter`, waste 10%. Conversions: roll = 5 m at
+15,000 SYP, box = 100 pieces at 25,000 SYP, tube = 12 m with no price.
+- Material list: gasket 5.3844 m (5.128 m + 5%), screws 18 pieces, silicone
+  5.94 m (5.4 m + 10%), each with its source.
+- Purchase list: gasket 2 rolls, screws 1 box, silicone 1 tube.
+- Cost: 55,000 SYP; «بلا سعر»: silicone (test).
+The app test `consumables_ui_test.dart` checks the same three rules on the
+experimental Atlantik 750 system at 360 px, right to left, against the
+engine's numbers.
+
+### Contract / format
+- Catalogue format 7. Migration 6 → 7 adds `consumableRules: []` per system
+  version and nothing else; a format 6 document that already has the key is
+  refused. Formats 1 to 6 chain through it.
+- Workshop settings JSON stays version 1: `pricePerPurchase` is an optional
+  key in a conversion (`{"currency": "syp", "minor": 15000}`), written only
+  when set. Old settings read with no price.
+- New engine API: `ConsumableRule`, `ConsumableLine`, `ConsumableScope`,
+  `consumableUnits`, `consumableVocabulary`, `windowVariables`,
+  `consumableConditionsAr`, `calculateMaterials(..., consumableRules:)`,
+  `MaterialsCalculation.consumables`, `SteelLine.role / axis`,
+  `CatalogueSystem.consumableRules`, `WorkshopCatalogue.putConsumableRule`
+  (`removeMaterialRule` also removes consumables), `UnitConversion
+  .pricePerPurchase / withPrice`, `PurchaseKind.consumable`,
+  `PurchaseLine.unitPrice / cost`, `PurchaseCost`, `purchaseCost`.
+- Rule IDs are unique across steel, accessory and consumable rules of a
+  version. `models.dart` and design snapshots are unchanged.
+
+### Files
+- Engine: `materials.dart`, `units.dart`, `catalogue.dart`; new test
+  `consumables_test.dart` (21); old-format builders updated in
+  `catalogue_formulas_test`, `golden_examples_test`, `materials_test`,
+  `accessory_conditions_test`.
+- App: `material_rules_page.dart`, `production_page.dart`,
+  `workshop_settings_page.dart`, `catalogue_import.dart`; new test
+  `consumables_ui_test.dart` (5).
+
+### Checks (Linux, Flutter 3.44.8 / Dart 3.12.2)
+- Engine: `dart format` clean (0 changed), `dart analyze` "No issues
+  found!", `dart test` 442 passed (421 before).
+- App: `dart format` clean (0 changed), `flutter analyze` "No issues
+  found!", `flutter test` 261 passed, 4 skipped (256 and 4 before).
+- **Not done:** `flutter build windows --release` and running the exe
+  (impossible on this machine). No phone run. These must pass on Windows
+  before merging into main.
+
+### Assumptions and limits
+- Every rule, code and price in tests is a test value only, not catalogue
+  data. Every rule entered in the app is «افتراض» until its source is
+  reviewed.
+- Prices live in the workshop's purchase conversions, not in the catalogue.
+  The imported price list (`PriceList` / `PriceItem`) is not used for
+  material cost yet; whether cost should read it is a decision for the
+  owner.
+- Totals are per currency; no exchange rate is applied in material cost.
+- One material code must use one usage unit across its rules; mixed units
+  are reported, not converted.
+- Steel lines are not costed per metre beyond their bar purchase lines
+  (bars are a lower bound until cut optimisation, and the total says so).
+- No "profile needs steel" warning until the catalogue has such a field.

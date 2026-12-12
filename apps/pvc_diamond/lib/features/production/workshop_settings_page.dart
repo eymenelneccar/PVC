@@ -1,6 +1,7 @@
 import '../pricing/pricing_settings_page.dart';
 import '../owner/owner_pin.dart';
 import '../../data/quote_repository.dart';
+import '../../data/pricing_models.dart' show decimalInput, moneyText;
 import '../../widgets/decimal_amount.dart';
 import '../designer/design_state.dart' show normalizeDigits;
 import '../../data/production_repository.dart';
@@ -23,10 +24,10 @@ class WorkshopSettingsPage extends StatefulWidget {
 class _WorkshopSettingsPageState extends State<WorkshopSettingsPage> {
   late WorkshopSettings settings = widget.settings;
   String? error;
-  Future<void> edit(bool saw) async {
+  Future<void> edit(bool saw, {UnitConversion? initial}) async {
     final result = await showDialog<Object>(
       context: context,
-      builder: (_) => SettingsDialog(saw: saw),
+      builder: (_) => SettingsDialog(saw: saw, initial: initial),
     );
     if (result == null || !mounted) return;
     final next = WorkshopSettings(
@@ -222,7 +223,10 @@ class _WorkshopSettingsPageState extends State<WorkshopSettingsPage> {
           ),
         for (final c in settings.conversions.values)
           ListTile(
+            key: ValueKey('conversion-${c.materialCode}'),
             title: Text(c.materialCode),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: () => edit(false, initial: c),
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -230,6 +234,11 @@ class _WorkshopSettingsPageState extends State<WorkshopSettingsPage> {
                   value: c.usagePerPurchase,
                   unit: c.usageUnit.labelAr,
                   prefix: '1 ${c.purchaseUnitAr} = ',
+                ),
+                Text(
+                  c.pricePerPurchase == null
+                      ? 'بلا سعر شراء'
+                      : 'سعر ${c.purchaseUnitAr}: ${moneyText(c.pricePerPurchase!)}',
                 ),
                 Text(c.provenance.source),
               ],
@@ -241,8 +250,12 @@ class _WorkshopSettingsPageState extends State<WorkshopSettingsPage> {
 }
 
 class SettingsDialog extends StatefulWidget {
-  const SettingsDialog({required this.saw, super.key});
+  const SettingsDialog({required this.saw, this.initial, super.key});
   final bool saw;
+
+  /// Purchase conversion being edited (its code, unit and price are filled
+  /// in); null for a new one.
+  final UnitConversion? initial;
   @override
   State<SettingsDialog> createState() => _SettingsDialogState();
 }
@@ -259,13 +272,37 @@ class _SettingsDialogState extends State<SettingsDialog> {
       'minimum',
       'angles',
       'ratio',
+      'price',
       'source',
     ])
       k: TextEditingController(),
   };
   CutMaterial material = CutMaterial.pvcProfile;
   UsageUnit usage = UsageUnit.metre;
+  Currency currency = Currency.syp;
   String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    final c = widget.initial;
+    if (c == null) return;
+    fields['code']!.text = c.materialCode;
+    fields['name']!.text = c.purchaseUnitAr;
+    fields['ratio']!.text = c.usagePerPurchase.isInteger
+        ? '${c.usagePerPurchase.numerator}'
+        : c.usagePerPurchase.toDecimalString(places: 6);
+    fields['source']!.text = c.provenance.source;
+    usage = c.usageUnit;
+    if (c.pricePerPurchase case final p?) {
+      currency = p.currency;
+      final unit = p.currency.minorPerUnit;
+      fields['price']!.text = unit == 1
+          ? '${p.minor}'
+          : '${p.minor ~/ unit}.${(p.minor % unit).toString().padLeft(2, '0')}';
+    }
+  }
+
   @override
   void dispose() {
     for (final c in fields.values) {
@@ -314,6 +351,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 field('angles', 'الزوايا بفواصل مثل 45,90'),
               ] else ...[
                 DropdownButtonFormField<UsageUnit>(
+                  key: const ValueKey('conversion-usage-unit'),
                   initialValue: usage,
                   items: [
                     for (final u in UsageUnit.values)
@@ -322,6 +360,45 @@ class _SettingsDialogState extends State<SettingsDialog> {
                   onChanged: (v) => usage = v!,
                 ),
                 field('ratio', 'الاستهلاك لكل وحدة شراء (عدد عشري)'),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextFormField(
+                        key: const ValueKey('conversion-price'),
+                        controller: fields['price'],
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'سعر وحدة الشراء (اختياري)',
+                          helperText: 'فارغ = بلا سعر، ولا يُحسب صفراً',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: DropdownButtonFormField<Currency>(
+                        key: const ValueKey('conversion-currency'),
+                        initialValue: currency,
+                        isExpanded: true,
+                        items: [
+                          for (final c in Currency.values)
+                            DropdownMenuItem(
+                              value: c,
+                              child: Text(
+                                c == Currency.syp ? 'ليرة سورية' : 'دولار',
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) => currency = v!,
+                        decoration: const InputDecoration(labelText: 'العملة'),
+                      ),
+                    ),
+                  ],
+                ),
               ],
               field('source', 'المصدر'),
               if (error != null)
@@ -369,6 +446,15 @@ class _SettingsDialogState extends State<SettingsDialog> {
                     usageUnit: usage,
                     usagePerPurchase: Rational.parse(fields['ratio']!.text),
                     provenance: p,
+                    pricePerPurchase: switch (decimalInput(
+                      fields['price']!.text,
+                      currency == Currency.usd ? 2 : 0,
+                      'السعر',
+                      optional: true,
+                    )) {
+                      null => null,
+                      final minor => Money(currency, minor),
+                    },
                   );
             Navigator.pop(context, value);
           } catch (_) {

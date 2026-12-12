@@ -14,6 +14,8 @@ import '../../data/design_repository.dart';
 import '../../data/workshop_settings.dart';
 import 'workshop_settings_page.dart';
 import 'glass_order_panel.dart';
+import '../../data/pricing_models.dart' show moneyText;
+import '../owner/worker_gate.dart';
 
 /// Cosmetic labels, approval and provenance must not erase saw progress.
 Object? cuttingIdentity(Object? value) {
@@ -560,8 +562,8 @@ class _ProductionPageState extends State<ProductionPage> {
                     ListTile(
                       title: Text('${st.steelCode} · ${st.steelName}'),
                       subtitle: Text(
-                        '${st.lengthMm} مم × ${st.quantity} · '
-                        'المصدر: ${st.provenance.source}',
+                        '${steelPlaceAr(st)}${st.lengthMm} مم × '
+                        '${st.quantity} · المصدر: ${st.provenance.source}',
                       ),
                     ),
                   for (final a in materials.accessories)
@@ -580,6 +582,32 @@ class _ProductionPageState extends State<ProductionPage> {
                       ),
                       isThreeLine: true,
                     ),
+                  for (final c in materials.consumables)
+                    ListTile(
+                      key: ValueKey('consumable-line-${c.ruleId}'),
+                      title: Text(
+                        c.colour == null
+                            ? c.nameAr
+                            : '${c.nameAr} · ${c.colour}',
+                      ),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          DecimalAmount(
+                            value: c.quantity,
+                            unit: c.usageUnit.labelAr,
+                          ),
+                          Text(
+                            'القاعدة ${c.ruleId}: ${c.expression} · '
+                            '${c.conditionsAr}',
+                          ),
+                          Text(
+                            'المصدر: ${c.provenance.source}'
+                            '${c.provenance.isVerified ? '' : ' (غير موثّق)'}',
+                          ),
+                        ],
+                      ),
+                    ),
                   if (materials.unresolved.isNotEmpty)
                     const Text(
                       'غير محسوب',
@@ -597,22 +625,36 @@ class _ProductionPageState extends State<ProductionPage> {
                 else ...[
                   for (final line in purchase.lines)
                     ListTile(
+                      key: ValueKey(
+                        'purchase-${line.kind.name}-${line.materialCode}',
+                      ),
                       title: Text(
                         '${line.materialCode} · ${line.purchaseCount} ${line.purchaseUnitAr}',
                       ),
                       subtitle: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (line.kind == PurchaseKind.consumable)
+                            Text(line.nameAr),
                           DecimalAmount(
                             value: line.usage,
                             unit: line.usageUnit.labelAr,
                           ),
+                          if (line.kind == PurchaseKind.consumable)
+                            Text(
+                              'المصدر: ${consumableSources(materials!, line.materialCode)}',
+                            ),
                           if (line.isLowerBound)
                             const Text('حد أدنى — قبل تحسين القص'),
                         ],
                       ),
                     ),
                   for (final message in purchase.unresolved) Text(message),
+                  NotForWorker(
+                    db: widget.designRepository.db,
+                    blocked: const WorkerBlockedText(),
+                    child: MaterialCostPanel(cost: purchaseCost(purchase)),
+                  ),
                 ],
               ],
             ),
@@ -846,3 +888,87 @@ class BarDiagram extends StatelessWidget {
 
 String cutAngles(CutPlacement cut) =>
     '${cut.startAngleDegrees == null ? 'غير محدد' : '${cut.startAngleDegrees}°'} / ${cut.endAngleDegrees == null ? 'غير محدد' : '${cut.endAngleDegrees}°'}';
+
+/// Where a steel piece goes, e.g. «ضلفة · أفقي · ».
+String steelPlaceAr(SteelLine st) {
+  final role = switch (st.role) {
+    PieceRole.frame => 'حلق',
+    PieceRole.sash => 'ضلفة',
+    PieceRole.mullion => 'قاطع',
+    null => null,
+  };
+  final axis = switch (st.axis) {
+    PieceAxis.horizontal => 'أفقي',
+    PieceAxis.vertical => 'عمودي',
+    null => null,
+  };
+  return [role, axis].nonNulls.map((t) => '$t · ').join();
+}
+
+/// The distinct sources of the consumable rules that make up [code].
+String consumableSources(MaterialsCalculation m, String code) => {
+  for (final c in m.consumables)
+    if (c.materialCode == code)
+      '${c.provenance.source}${c.provenance.isVerified ? '' : ' (غير موثّق)'}',
+}.join('، ');
+
+/// Material cost from purchase prices (W1.7): one line per priced purchase,
+/// totals per currency, and every material without a price named under
+/// «بلا سعر» (never counted as zero). Owner only: wrapped in [NotForWorker].
+class MaterialCostPanel extends StatelessWidget {
+  const MaterialCostPanel({required this.cost, super.key});
+  final PurchaseCost cost;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    key: const ValueKey('material-cost'),
+    margin: const EdgeInsets.only(top: 16),
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'تكلفة المواد من أسعار الشراء',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          for (final line in cost.priced)
+            Text(
+              '${line.nameAr}: ${line.purchaseCount} × '
+              '${moneyText(line.unitPrice!)} = ${moneyText(line.cost!)}',
+            ),
+          if (cost.totals.isEmpty)
+            const Text('لا مادة مسعّرة بعد.', key: ValueKey('cost-no-total'))
+          else
+            for (final total in cost.totals.values)
+              Text(
+                'المجموع: ${moneyText(total)}',
+                key: ValueKey('cost-total-${total.currency.name}'),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+          if (cost.totals.length > 1)
+            const Text('العملات منفصلة؛ لا يُطبَّق سعر صرف هنا.'),
+          if (cost.isLowerBound) const Text('حد أدنى: الأعواد قبل تحسين القص.'),
+          if (cost.unpriced.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'بلا سعر (غير محسوبة في المجموع):',
+              key: ValueKey('cost-unpriced'),
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            for (final line in cost.unpriced)
+              Text('${line.nameAr} (${line.materialCode})'),
+          ],
+          if (cost.notCosted.isNotEmpty)
+            Text(
+              'لم تُحسب تكلفة ${cost.notCosted.length} بند بلا تحويل شراء '
+              '(انظر الرسائل أعلاه).',
+              key: const ValueKey('cost-not-costed'),
+            ),
+          if (!cost.isComplete)
+            const Text('المجموع ناقص حتى تُدخل الأسعار والتحويلات الناقصة.'),
+        ],
+      ),
+    ),
+  );
+}

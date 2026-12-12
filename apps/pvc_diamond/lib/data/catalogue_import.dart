@@ -637,12 +637,15 @@ ImportPlan planImport(
         }
         profilesChanged = true;
         if (barMm != null) {
-          conversions[code] = UnitConversion(
-            materialCode: code,
-            purchaseUnitAr: unit,
-            usageUnit: UsageUnit.metre,
-            usagePerPurchase: Rational(BigInt.from(barMm), BigInt.from(1000)),
-            provenance: provenance,
+          conversions[code] = keepPurchasePrice(
+            conversions[code],
+            UnitConversion(
+              materialCode: code,
+              purchaseUnitAr: unit,
+              usageUnit: UsageUnit.metre,
+              usagePerPurchase: Rational(BigInt.from(barMm), BigInt.from(1000)),
+              provenance: provenance,
+            ),
           );
         }
         final item = PriceItem(
@@ -741,12 +744,15 @@ ImportPlan planImport(
         final isUpdate =
             prices.containsKey('m\u0000$code') || existingConversion != null;
         if (per != null) {
-          conversions[code] = UnitConversion(
-            materialCode: code,
-            purchaseUnitAr: purchaseUnit,
-            usageUnit: unit,
-            usagePerPurchase: per,
-            provenance: provenance,
+          conversions[code] = keepPurchasePrice(
+            conversions[code],
+            UnitConversion(
+              materialCode: code,
+              purchaseUnitAr: purchaseUnit,
+              usageUnit: unit,
+              usagePerPurchase: per,
+              provenance: provenance,
+            ),
           );
         }
         final item = PriceItem(
@@ -879,4 +885,19 @@ class CatalogueImporter {
       await stock.setMinimum(key, unit, minimum);
     }
   });
+}
+
+/// Keeps the purchase price the workshop entered for [old] when an import
+/// replaces the conversion with [fresh] for the same purchase unit, unit and
+/// ratio. Any change to those makes the old price meaningless, so it is
+/// dropped (the material then shows as "بلا سعر"), never carried over.
+UnitConversion keepPurchasePrice(UnitConversion? old, UnitConversion fresh) {
+  final price = old?.pricePerPurchase;
+  if (price == null ||
+      old!.purchaseUnitAr != fresh.purchaseUnitAr ||
+      old.usageUnit != fresh.usageUnit ||
+      old.usagePerPurchase != fresh.usagePerPurchase) {
+    return fresh;
+  }
+  return fresh.withPrice(price);
 }
