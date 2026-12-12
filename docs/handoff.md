@@ -3872,3 +3872,18 @@ Idea from Windowmaker's customer → quote → item flow, made simpler.
 - Next (steps 3–4): one item editor with the drawing in the middle and side
   panels (size → system and colour → glass → accessories) with a live price;
   Arabic quote PDF with each item's drawing, sent by WhatsApp.
+
+### W1.7 Windows verification — 2026-12-12 (Claude on Windows)
+- Merged latest main (home tiles, customer journey) into
+  `claude/consumables`; only `docs/handoff.md` conflicted (both sections
+  kept).
+- Engine: format clean, analyze clean, 442 passed.
+- App: format clean, analyze clean; full suite 269 passed, 4 skipped on two
+  of three runs. On the first run `catalogue_import_test` (390 px screen)
+  and `photo_picker_test` (refused camera) failed once each; both passed 4
+  times out of 4 alone and in the two later full runs: timing flakiness
+  under load, not a W1.7 change. Worth hardening later.
+- `flutter build windows --release` OK; exe started and responded
+  (process-level check; catalogue format 6 → 7 migration covered by tests,
+  not run against the owner's real database here).
+- Merged into main.
