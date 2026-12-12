@@ -174,6 +174,17 @@ String statementShareText(CustomerStatement s) {
   ].join('\n');
 }
 
+/// The WhatsApp text of a statement: a greeting with the customer's name,
+/// the balance line(s) of [statementShareText], and the workshop's name.
+String statementWhatsAppText(CustomerStatement s, String workshop) {
+  final w = workshop.trim();
+  return [
+    'مرحباً ${s.customer.name.trim()}، هذا كشف حسابك${w.isEmpty ? '' : ' لدى $w'}.',
+    statementShareText(s),
+    if (w.isNotEmpty) '— $w',
+  ].join('\n');
+}
+
 /// Customer statement (#99): every agreed order total and receipt with a
 /// running balance per currency, then the final balance in words.
 Future<Uint8List> buildStatementPdf(

@@ -12,6 +12,7 @@ import '../../documents/cut_sheet_pdf.dart';
 import '../../documents/finance_pdf.dart';
 import 'finance_widgets.dart';
 import '../help/help_widgets.dart';
+import '../share/whatsapp.dart';
 import '../owner/worker_gate.dart';
 
 Future<WorkshopHeader> workshopHeader(AppDatabase db) async =>
@@ -74,11 +75,15 @@ class StatementPage extends StatefulWidget {
     required this.customerId,
     this.share = shareWithSystem,
     this.clock = DateTime.now,
+    this.whatsApp,
     super.key,
   });
   final AppDatabase db;
   final int customerId;
   final ShareStatement share;
+
+  /// The WhatsApp steps (replaceable in tests); the system's by default.
+  final WhatsAppSender? whatsApp;
   final DateTime Function() clock;
   @override
   State<StatementPage> createState() => _StatementPageState();
@@ -160,6 +165,20 @@ class _StatementPageState extends State<StatementPage> {
                     ),
                   ),
                 ),
+              ),
+            ),
+            WhatsAppButton(
+              db: widget.db,
+              keyName: 'statement-whatsapp',
+              sender: widget.whatsApp,
+              message: () async => WhatsAppMessage(
+                pdf: await pdf(),
+                fileName: fileName,
+                text: statementWhatsAppText(
+                  s,
+                  (await workshopHeader(widget.db)).name,
+                ),
+                phone: s.customer.phone,
               ),
             ),
             IconButton(

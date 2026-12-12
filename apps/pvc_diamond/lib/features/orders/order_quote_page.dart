@@ -9,6 +9,7 @@ import '../../data/design_repository.dart';
 import '../../data/order_quote_repository.dart';
 import '../../data/order_repository.dart';
 import '../../data/pricing_models.dart';
+import '../../data/production_repository.dart';
 import '../finance/amount_field.dart';
 import '../../data/quote_repository.dart';
 import '../../documents/order_quote_pdf.dart';
@@ -63,6 +64,10 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
   Quote? result;
   String? error;
   String? rootId;
+
+  /// The customer's phone and the order's name, for the WhatsApp text.
+  String customerPhone = '';
+  String orderTitle = '';
   int revision = 0;
   bool busy = false;
   Set<String> invalid = const {};
@@ -81,20 +86,38 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
       final loaded = <OrderQuoteItem>[];
       final colours = <DesignPreview>[];
       final previewRepo = DesignPreviewRepository(widget.db);
+      final production = ProductionRepository(widget.db);
+      var anyColours = false;
       for (final l in lines) {
         final (title, snapshot) = await designs.load(l.designId);
         loaded.add(
-          OrderQuoteItem(title: title, location: l.location, design: snapshot),
+          OrderQuoteItem(
+            title: title,
+            location: l.location,
+            design: snapshot,
+            // Read now, frozen into the quote when it is issued.
+            glassSpec: await production.glassSpec(l.designId),
+          ),
         );
-        colours.add(await previewRepo.load(l.designId));
+        final saved = await previewRepo.saved(l.designId);
+        anyColours |= saved != null;
+        colours.add(saved ?? DesignPreview());
       }
       final list = await quotes.list(widget.orderId);
+      final orders = OrderRepository(widget.db);
+      final order = await orders.order(widget.orderId);
+      final customer = await orders.customer(order.customerId);
       if (mounted) {
         setState(() {
+          customerPhone = customer.phone;
+          orderTitle = order.title;
           fields = {
             ...f,
             if ((f['customer'] ?? '').trim().isEmpty)
               'customer': widget.customerName,
+            // Colours chosen in the item editor print by default; the
+            // owner can still switch them off. Never changes a price.
+            if (anyColours) colourPreviewsKey: 'true',
           };
           items = loaded;
           previews = colours;
@@ -130,6 +153,7 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
           design: it.design,
           cost: costs[i] ?? '',
           fixedPrice: prices[i] ?? '',
+          glassSpec: it.glassSpec,
         ),
     ],
     extras: [
@@ -168,7 +192,7 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
       });
       await Navigator.push(
         context,
-        MaterialPageRoute<void>(builder: (_) => OrderQuotePdfPage(quote: q)),
+        MaterialPageRoute<void>(builder: (_) => pdfPage(q)),
       );
     } catch (e) {
       if (mounted) fail(e);
@@ -204,6 +228,13 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
     revision++;
     error = null;
   });
+
+  OrderQuotePdfPage pdfPage(IssuedOrderQuote q) => OrderQuotePdfPage(
+    quote: q,
+    db: widget.db,
+    customerPhone: customerPhone,
+    orderTitle: orderTitle,
+  );
 
   Widget itemField(
     String key,
@@ -418,14 +449,24 @@ class _OrderQuotePageState extends State<OrderQuotePage> {
               ),
               onTap: () => Navigator.push(
                 context,
-                MaterialPageRoute<void>(
-                  builder: (_) => OrderQuotePdfPage(quote: q),
-                ),
+                MaterialPageRoute<void>(builder: (_) => pdfPage(q)),
               ),
-              trailing: IconButton(
-                tooltip: 'تحرير كنسخة جديدة',
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: () => editAsNewVersion(q),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  QuoteWhatsAppButton(
+                    db: widget.db,
+                    quote: q,
+                    customerPhone: customerPhone,
+                    orderTitle: orderTitle,
+                    keyName: 'whatsapp-quote-${q.row.id}',
+                  ),
+                  IconButton(
+                    tooltip: 'تحرير كنسخة جديدة',
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: () => editAsNewVersion(q),
+                  ),
+                ],
               ),
             ),
           ),

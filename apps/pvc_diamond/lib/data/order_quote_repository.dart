@@ -17,6 +17,7 @@ class OrderQuoteItem {
     required this.design,
     this.cost = '',
     this.fixedPrice = '',
+    this.glassSpec = '',
   });
   final String title;
   final String location;
@@ -27,6 +28,12 @@ class OrderQuoteItem {
   final String cost;
   final String fixedPrice;
 
+  /// The design's glass specification (e.g. «دبل 4+16+4»), frozen when the
+  /// quote is issued; empty when none was set. Display only: never priced.
+  /// Written to JSON only when set, so quotes issued before this field
+  /// existed read and re-encode unchanged.
+  final String glassSpec;
+
   String get description =>
       location.trim().isEmpty ? title : '$title — ${location.trim()}';
 
@@ -36,10 +43,21 @@ class OrderQuoteItem {
     'design': design.toJson(),
     'cost': cost,
     'fixedPrice': fixedPrice,
+    if (glassSpec.isNotEmpty) 'glassSpec': glassSpec,
   };
 
   factory OrderQuoteItem.fromJson(Map<String, Object?> j) {
-    if (j.length != 5) throw const FormatException('Invalid order quote item');
+    final glass = j['glassSpec'];
+    final hasGlass = j.containsKey('glassSpec');
+    if (j.length != (hasGlass ? 6 : 5) ||
+        (hasGlass &&
+            (glass is! String ||
+                glass.isEmpty ||
+                glass != glass.trim() ||
+                glass.length > 200 ||
+                glass.contains(RegExp(r'[\r\n]'))))) {
+      throw const FormatException('Invalid order quote item');
+    }
     return OrderQuoteItem(
       title: j['title'] as String,
       location: j['location'] as String,
@@ -48,6 +66,7 @@ class OrderQuoteItem {
       ),
       cost: j['cost'] as String,
       fixedPrice: j['fixedPrice'] as String,
+      glassSpec: hasGlass ? glass as String : '',
     );
   }
 }
