@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 import '../../data/catalogue_repository.dart';
+import '../library/saved_designs_page.dart' show askTitle;
 
 class MaterialRulesPage extends StatefulWidget {
   const MaterialRulesPage({
@@ -21,12 +22,13 @@ class _MaterialRulesPageState extends State<MaterialRulesPage> {
   String? error;
   CatalogueSystem get version =>
       catalogue.system(widget.versionKey.systemId, widget.versionKey.version)!;
-  Future<void> edit(bool steel) async {
+  Future<void> edit(bool steel, {AccessoryRule? initial}) async {
     final rule = await showDialog<Object>(
       context: context,
       builder: (_) => MaterialRuleDialog(
         steel: steel,
         profiles: catalogue.profilesOf(widget.versionKey),
+        initial: initial,
       ),
     );
     if (rule == null || !mounted) return;
@@ -48,21 +50,9 @@ class _MaterialRulesPageState extends State<MaterialRulesPage> {
           ),
         );
       } else {
-        final accessory = rule as AccessoryRule;
-        final old = version.accessoryRules
-            .where((r) => r.id == accessory.id)
-            .firstOrNull;
         next = catalogue.putAccessoryRule(
           widget.versionKey,
-          AccessoryRule(
-            id: accessory.id,
-            materialCode: accessory.materialCode,
-            nameAr: accessory.nameAr,
-            unitAr: accessory.unitAr,
-            openings: accessory.openings,
-            quantity: accessory.quantity,
-            conditions: old?.conditions ?? const [],
-          ),
+          rule as AccessoryRule,
         );
       }
       await widget.repository.save(next);
@@ -71,6 +61,36 @@ class _MaterialRulesPageState extends State<MaterialRulesPage> {
       if (mounted) {
         setState(() => error = 'قاعدة غير صالحة أو الإصدار معتمد ومقفل.');
       }
+    }
+  }
+
+  Future<void> editGlassWeight() async {
+    final current = version.glassGramsPerSquareMetre;
+    final text = await askTitle(
+      context,
+      'وزن الزجاج المعتمد كغ/م² (فارغ = غير معروف)',
+      current == null ? '' : '${current / 1000}',
+    );
+    if (text == null || !mounted) return;
+    final kg = text.trim().isEmpty ? null : double.tryParse(text.trim());
+    if (text.trim().isNotEmpty && (kg == null || kg <= 0 || kg > 200)) {
+      setState(() => error = 'أدخل وزناً بين 0 و200 كغ/م².');
+      return;
+    }
+    try {
+      final next = catalogue.setGlassWeight(
+        widget.versionKey,
+        kg == null ? null : (kg * 1000).round(),
+      );
+      await widget.repository.save(next);
+      if (mounted) {
+        setState(() {
+          catalogue = next;
+          error = null;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => error = 'الإصدار معتمد ومقفل.');
     }
   }
 
@@ -99,6 +119,21 @@ class _MaterialRulesPageState extends State<MaterialRulesPage> {
               ),
             ],
           ),
+          ListTile(
+            key: const ValueKey('glass-weight'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('وزن الزجاج المعتمد لهذا الإصدار'),
+            subtitle: Text(
+              version.glassGramsPerSquareMetre == null
+                  ? 'غير معروف — قواعد المفصلات حسب الوزن لن تُحسب'
+                  : '${version.glassGramsPerSquareMetre! / 1000} كغ/م²',
+            ),
+            trailing: IconButton(
+              tooltip: 'تعديل وزن الزجاج',
+              onPressed: locked ? null : editGlassWeight,
+              icon: const Icon(Icons.edit_outlined),
+            ),
+          ),
           if (version.steelRules.isEmpty && version.accessoryRules.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
@@ -116,13 +151,17 @@ class _MaterialRulesPageState extends State<MaterialRulesPage> {
             ),
           for (final r in version.accessoryRules)
             ListTile(
-              title: Text('${r.id} · ${r.nameAr}'),
+              key: ValueKey('accessory-${r.id}'),
+              title: Text('${r.id} · ${r.nameAr} · ${r.colour.labelAr}'),
               subtitle: Text(
-                '${r.quantity.expression} · ${r.quantity.provenance.source}',
+                '${r.quantity.expression} · ${accessoryConditionsAr(r)} · '
+                'المصدر: ${r.quantity.provenance.source}',
               ),
+              trailing: const Icon(Icons.edit_outlined),
+              onTap: locked ? null : () => edit(false, initial: r),
             ),
           const Text(
-            'لتعديل قاعدة أدخل معرّفها نفسه. كل إدخال جديد تجريبي وغير معتمد.',
+            'اضغط قاعدة الإكسسوار لتعديلها. كل إدخال جديد تجريبي وغير معتمد.',
           ),
         ],
       ),
@@ -134,10 +173,14 @@ class MaterialRuleDialog extends StatefulWidget {
   const MaterialRuleDialog({
     required this.steel,
     required this.profiles,
+    this.initial,
     super.key,
   });
   final bool steel;
   final List<CatalogueProfile> profiles;
+
+  /// Accessory rule being edited; null for a new rule.
+  final AccessoryRule? initial;
   @override
   State<MaterialRuleDialog> createState() => _MaterialRuleDialogState();
 }
@@ -158,13 +201,94 @@ class _MaterialRuleDialogState extends State<MaterialRuleDialog> {
   };
   String? profile;
   final openings = <OpeningMode>{};
+  final conditions = <_ConditionRow>[];
+  AccessoryColour colour = AccessoryColour.fixed;
   String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    final r = widget.initial;
+    if (r == null) return;
+    fields['id']!.text = r.id;
+    fields['code']!.text = r.materialCode;
+    fields['name']!.text = r.nameAr;
+    fields['unit']!.text = r.unitAr;
+    fields['expression']!.text = r.quantity.expression;
+    fields['source']!.text = r.quantity.provenance.source;
+    openings.addAll(r.openings);
+    colour = r.colour;
+    for (final c in r.conditions) {
+      conditions.add(_ConditionRow(c.variable, c.min, c.max));
+    }
+  }
+
   @override
   void dispose() {
     for (final c in fields.values) {
       c.dispose();
     }
+    for (final c in conditions) {
+      c.dispose();
+    }
     super.dispose();
+  }
+
+  Widget _condition(int i) {
+    final c = conditions[i];
+    int? parse(String v) => v.trim().isEmpty ? null : int.tryParse(v.trim());
+    return Padding(
+      key: ObjectKey(c),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 3,
+            child: DropdownButtonFormField<String>(
+              key: ValueKey('condition-variable-$i'),
+              initialValue: c.variable,
+              isExpanded: true,
+              items: [
+                for (final v in accessoryVocabulary.variables)
+                  DropdownMenuItem(value: v.name, child: Text(v.labelAr)),
+              ],
+              onChanged: (v) => c.variable = v!,
+              decoration: const InputDecoration(labelText: 'المتغير'),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            flex: 2,
+            child: TextFormField(
+              key: ValueKey('condition-min-$i'),
+              controller: c.min,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'من'),
+              validator: (v) =>
+                  v!.trim().isNotEmpty && parse(v) == null ? 'عدد صحيح' : null,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            flex: 2,
+            child: TextFormField(
+              key: ValueKey('condition-max-$i'),
+              controller: c.max,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'إلى'),
+              validator: (v) =>
+                  v!.trim().isNotEmpty && parse(v) == null ? 'عدد صحيح' : null,
+            ),
+          ),
+          IconButton(
+            tooltip: 'حذف الشرط',
+            onPressed: () => setState(() => conditions.removeAt(i).dispose()),
+            icon: const Icon(Icons.remove_circle_outline),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget field(String key, String label) => Padding(
@@ -229,6 +353,41 @@ class _MaterialRuleDialogState extends State<MaterialRuleDialog> {
                       ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                const Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    'شروط (اختيارية): تُطبَّق القاعدة فقط حين تقع القيمة في '
+                    'المجال، مثلاً وزن الضلفة من 41 كغ، أو ارتفاع الضلفة من '
+                    '1001 إلى 1600 مم.',
+                  ),
+                ),
+                for (var i = 0; i < conditions.length; i++) _condition(i),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    key: const ValueKey('add-condition'),
+                    onPressed: () => setState(
+                      () => conditions.add(
+                        _ConditionRow(accessoryVocabulary.variables.first.name),
+                      ),
+                    ),
+                    icon: const Icon(Icons.add),
+                    label: const Text('إضافة شرط'),
+                  ),
+                ),
+                SwitchListTile(
+                  key: const ValueKey('follows-profile-colour'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('لون الإكسسوار بلون القطاع'),
+                  subtitle: const Text('مثل المقبض وأغطية المفصلات'),
+                  value: colour == AccessoryColour.followsProfile,
+                  onChanged: (v) => setState(
+                    () => colour = v
+                        ? AccessoryColour.followsProfile
+                        : AccessoryColour.fixed,
+                  ),
+                ),
                 const Text('متغيرات الكمية'),
                 Wrap(
                   children: [
@@ -284,6 +443,8 @@ class _MaterialRuleDialogState extends State<MaterialRuleDialog> {
                     nameAr: fields['name']!.text,
                     unitAr: fields['unit']!.text,
                     openings: openings,
+                    colour: colour,
+                    conditions: [for (final c in conditions) c.toCondition()],
                     quantity: SourcedFormula(
                       id: fields['id']!.text,
                       expression: fields['expression']!.text,
@@ -303,4 +464,25 @@ class _MaterialRuleDialogState extends State<MaterialRuleDialog> {
       ),
     ],
   );
+}
+
+class _ConditionRow {
+  _ConditionRow(this.variable, [int? min, int? max])
+    : min = TextEditingController(text: min?.toString() ?? ''),
+      max = TextEditingController(text: max?.toString() ?? '');
+  String variable;
+  final TextEditingController min;
+  final TextEditingController max;
+
+  /// Throws [ArgumentError] when neither bound is given or min > max.
+  RangeCondition toCondition() {
+    int? read(TextEditingController c) =>
+        c.text.trim().isEmpty ? null : int.parse(c.text.trim());
+    return RangeCondition(variable, min: read(min), max: read(max));
+  }
+
+  void dispose() {
+    min.dispose();
+    max.dispose();
+  }
 }

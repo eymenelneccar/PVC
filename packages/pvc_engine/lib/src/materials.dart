@@ -155,7 +155,24 @@ final accessoryVocabulary = FormulaVocabulary([
   FormulaVariable('sashPerimeter', FormulaUnit.mm, 'محيط الضلفة'),
   FormulaVariable('glassWidth', FormulaUnit.mm, 'عرض الزجاج'),
   FormulaVariable('glassHeight', FormulaUnit.mm, 'ارتفاع الزجاج'),
+  FormulaVariable(
+    'sashWeightKg',
+    FormulaUnit.count,
+    'وزن الضلفة مع زجاجها (كغ، مقرّب للأعلى)',
+  ),
 ]);
+
+/// Whether an accessory has its own colour or takes the profile colour of
+/// the window (plan #9: handle and hinge covers in the profile colour).
+enum AccessoryColour {
+  fixed,
+  followsProfile;
+
+  String get labelAr => switch (this) {
+    AccessoryColour.fixed => 'لون ثابت',
+    AccessoryColour.followsProfile => 'بلون القطاع',
+  };
+}
 
 /// Inclusive range on one vocabulary variable (whole units of that
 /// variable). At least one bound.
@@ -208,6 +225,7 @@ final class AccessoryRule {
     required Set<OpeningMode> openings,
     required this.quantity,
     List<RangeCondition> conditions = const [],
+    this.colour = AccessoryColour.fixed,
   }) : openings = Set.unmodifiable(openings),
        conditions = List.unmodifiable(conditions) {
     _checkId(id, 'id');
@@ -232,6 +250,7 @@ final class AccessoryRule {
   final Set<OpeningMode> openings;
   final List<RangeCondition> conditions;
   final SourcedFormula quantity;
+  final AccessoryColour colour;
   late final CompiledFormula compiled;
 
   Map<String, Object?> toJson() => {
@@ -245,6 +264,7 @@ final class AccessoryRule {
     ],
     'conditions': [for (final c in conditions) c.toJson()],
     'quantity': quantity.toJson(),
+    'colour': colour.name,
   };
 
   static AccessoryRule fromJson(Map<String, Object?> json) {
@@ -256,6 +276,7 @@ final class AccessoryRule {
       'openings',
       'conditions',
       'quantity',
+      'colour',
     }, 'accessory rule');
     try {
       return AccessoryRule(
@@ -278,6 +299,10 @@ final class AccessoryRule {
         ],
         quantity: SourcedFormula.fromJson(
           _f<Map<String, Object?>>(json, 'quantity'),
+        ),
+        colour: AccessoryColour.values.firstWhere(
+          (c) => c.name == json['colour'],
+          orElse: () => throw const FormatException('Invalid colour'),
         ),
       );
     } on ArgumentError catch (e) {
@@ -318,6 +343,7 @@ final class SteelLine {
     required this.profileCode,
     required this.lengthMm,
     required this.quantity,
+    required this.provenance,
   });
   final String ruleId;
   final String steelCode;
@@ -325,6 +351,9 @@ final class SteelLine {
   final String profileCode;
   final int lengthMm;
   final int quantity;
+
+  /// Where the steel end deduction comes from.
+  final Provenance provenance;
 }
 
 final class AccessoryLine {
@@ -334,6 +363,10 @@ final class AccessoryLine {
     required this.nameAr,
     required this.unitAr,
     required this.quantity,
+    required this.provenance,
+    required this.expression,
+    required this.conditionsAr,
+    this.colour,
   });
   final String ruleId;
   final String materialCode;
@@ -342,6 +375,18 @@ final class AccessoryLine {
 
   /// Total for all windows.
   final int quantity;
+
+  /// Source of the rule (the quantity formula's provenance).
+  final Provenance provenance;
+
+  /// The quantity formula as written, e.g. `ceil(sashHeight / 500mm)`.
+  final String expression;
+
+  /// Openings and conditions of the rule, in Arabic.
+  final String conditionsAr;
+
+  /// Profile colour the accessory takes; null for a fixed-colour accessory.
+  final String? colour;
 }
 
 final class MaterialsCalculation {
@@ -370,23 +415,62 @@ final class MaterialProfile {
     required this.name,
     required this.role,
     required this.stockLengthMm,
+    this.weightGramsPerMetre,
   });
   final String id;
   final String code;
   final String name;
+
+  /// Profile weight; needed for the sash weight of hinge rules.
+  final int? weightGramsPerMetre;
 
   /// frame / sash / mullion map to piece roles; other roles are ignored.
   final PieceRole? role;
   final int? stockLengthMm;
 }
 
+String _openingAr(OpeningMode m) => switch (m) {
+  OpeningMode.fixed => 'ثابت',
+  OpeningMode.hingedLeft => 'مفصلي يسار',
+  OpeningMode.hingedRight => 'مفصلي يمين',
+  OpeningMode.tilt => 'قلّاب',
+};
+
+/// Openings and conditions of [rule] in Arabic, for the materials list.
+String accessoryConditionsAr(AccessoryRule rule) {
+  final parts = <String>[
+    [
+      for (final m in OpeningMode.values)
+        if (rule.openings.contains(m)) _openingAr(m),
+    ].join('، '),
+    for (final c in rule.conditions)
+      '${accessoryVocabulary[c.variable]?.labelAr ?? c.variable} '
+          '${switch ((c.min, c.max)) {
+            (final a?, final b?) => 'من $a إلى $b',
+            (final a?, null) => 'من $a فأكثر',
+            (null, final b?) => 'حتى $b',
+            _ => '',
+          }}',
+  ];
+  return parts.join(' · ');
+}
+
 /// Builds the materials list for [calc] from one system version's
 /// [profiles], [steelRules] and [accessoryRules].
+///
+/// `sashWeightKg` = sash profile weight × sash perimeter + glass weight ×
+/// glass area, rounded UP to whole kg (a conservative hinge choice). It
+/// needs the sash profile's [MaterialProfile.weightGramsPerMetre] and
+/// [glassGramsPerSquareMetre]; without them a rule that uses it is
+/// unresolved, never guessed. [profileColour] is the window's profile
+/// colour for [AccessoryColour.followsProfile] rules.
 MaterialsCalculation calculateMaterials(
   GridWindowCalculation calc, {
   required List<MaterialProfile> profiles,
   List<SteelRule> steelRules = const [],
   List<AccessoryRule> accessoryRules = const [],
+  int? glassGramsPerSquareMetre,
+  String? profileColour,
 }) {
   final unresolved = <String>[];
   String roleAr(PieceRole r) => switch (r) {
@@ -455,9 +539,41 @@ MaterialsCalculation calculateMaterials(
           profileCode: entry.value.code,
           lengthMm: length,
           quantity: piece.totalQuantity,
+          provenance: rule.endDeduction.provenance,
         ),
       );
     }
+  }
+
+  // ---- sash weight inputs
+  final sashProfile = profiles
+      .where((p) => p.role == PieceRole.sash)
+      .singleOrNull;
+  final String? weightMissingAr = switch ((
+    sashProfile?.weightGramsPerMetre,
+    glassGramsPerSquareMetre,
+  )) {
+    (_?, _?) => null,
+    (null, _) =>
+      sashProfile == null
+          ? 'لا يوجد قطاع ضلفة واحد معرّف'
+          : 'وزن قطاع الضلفة ${sashProfile.code} للمتر غير مدخل',
+    (_, null) => 'وزن الزجاج للمتر المربع غير مدخل في الإصدار',
+  };
+  int? sashWeightKg(GridCellResult cell) {
+    final (w, h, gw, gh) = (
+      cell.sashWidthMm,
+      cell.sashHeightMm,
+      cell.glassWidthMm,
+      cell.glassHeightMm,
+    );
+    if (w == null || h == null || weightMissingAr != null) return null;
+    // In micrograms: mm × g/m × 1000 and mm² × g/m².
+    final micrograms =
+        2 * (w + h) * sashProfile!.weightGramsPerMetre! * 1000 +
+        gw * gh * glassGramsPerSquareMetre!;
+    const perKg = 1000000000;
+    return (micrograms + perKg - 1) ~/ perKg;
   }
 
   // ---- accessories (per cell, then times the window quantity)
@@ -478,13 +594,18 @@ MaterialsCalculation calculateMaterials(
         'sashHeight': ?cell.sashHeightMm,
         if ((cell.sashWidthMm, cell.sashHeightMm) case (final w?, final h?))
           'sashPerimeter': 2 * (w + h),
+        'sashWeightKg': ?sashWeightKg(cell),
       };
       final where = 'عمود ${cell.column + 1} · خانة ${cell.row + 1}';
+      String missing(String variable) =>
+          variable == 'sashWeightKg' && weightMissingAr != null
+          ? 'وزن الضلفة غير معروف: $weightMissingAr.'
+          : '«$variable» غير متاح.';
       var applies = true;
       for (final c in rule.conditions) {
         final v = values[c.variable];
         if (v == null) {
-          unresolved.add('${rule.nameAr} ($where): «${c.variable}» غير متاح.');
+          unresolved.add('${rule.nameAr} ($where): ${missing(c.variable)}');
           applies = false;
           failed = true;
           break;
@@ -495,6 +616,14 @@ MaterialsCalculation calculateMaterials(
         }
       }
       if (!applies) continue;
+      final absent = rule.compiled.variables
+          .where((v) => !values.containsKey(v))
+          .firstOrNull;
+      if (absent != null) {
+        unresolved.add('${rule.nameAr} ($where): ${missing(absent)}');
+        failed = true;
+        continue;
+      }
       try {
         final q = rule.compiled.evaluate(values).value;
         if (!q.isInteger || q.numerator.isNegative) {
@@ -511,6 +640,15 @@ MaterialsCalculation calculateMaterials(
         failed = true;
       }
     }
+    if (!failed &&
+        perWindow > 0 &&
+        rule.colour == AccessoryColour.followsProfile &&
+        profileColour == null) {
+      unresolved.add(
+        '${rule.nameAr}: لونه يتبع لون القطاع، ولون القطاع غير محدد.',
+      );
+      failed = true;
+    }
     // A rule that failed anywhere reports no (partial, misleading) total.
     if (!failed) totals[rule.id] = perWindow * calc.windowQuantity;
   }
@@ -523,6 +661,12 @@ MaterialsCalculation calculateMaterials(
           nameAr: rule.nameAr,
           unitAr: rule.unitAr,
           quantity: q,
+          provenance: rule.quantity.provenance,
+          expression: rule.quantity.expression,
+          conditionsAr: accessoryConditionsAr(rule),
+          colour: rule.colour == AccessoryColour.followsProfile
+              ? profileColour
+              : null,
         ),
   ];
 

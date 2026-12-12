@@ -249,15 +249,19 @@ PurchaseList purchaseList(
     bars(PurchaseKind.steel, e.key, e.value.$1, e.value.$2, CutMaterial.steel);
   }
 
-  final accessoryByCode = <String, (String, int)>{};
+  // One line per material code AND colour: a white and a brown handle are
+  // bought separately (plan #9). Conversions are per material code.
+  final accessoryByCode = <(String, String?), (String, int)>{};
   for (final a in materials.accessories) {
-    final prev = accessoryByCode[a.materialCode];
-    accessoryByCode[a.materialCode] = (
-      prev?.$1 ?? a.nameAr,
+    final key = (a.materialCode, a.colour);
+    final prev = accessoryByCode[key];
+    accessoryByCode[key] = (
+      prev?.$1 ?? (a.colour == null ? a.nameAr : '${a.nameAr} (${a.colour})'),
       (prev?.$2 ?? 0) + a.quantity,
     );
   }
-  for (final e in accessoryByCode.entries) {
+  for (final MapEntry(key: (code, _), :value) in accessoryByCode.entries) {
+    final e = (key: code, value: value);
     final conv = conversions[e.key];
     if (conv == null) {
       unresolved.add('لا يوجد تحويل شراء للمادة ${e.key}.');

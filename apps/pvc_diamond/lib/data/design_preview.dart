@@ -210,6 +210,20 @@ class DesignPreviewRepository {
   MeasurementRepository get _photoStore =>
       MeasurementRepository(db, photos: photos);
 
+  /// The colours the owner saved for [designId], or null when none were
+  /// chosen (the white default is for the picture only, never for buying
+  /// accessories in a colour).
+  Future<DesignPreview?> saved(int designId) async {
+    final row = await db
+        .customSelect(
+          'SELECT json FROM design_previews WHERE design_id = ?',
+          variables: [Variable.withInt(designId)],
+        )
+        .getSingleOrNull();
+    if (row == null) return null;
+    return DesignPreview.fromJson(jsonDecode(row.read<String>('json')));
+  }
+
   /// The saved settings, or the defaults (white, plain wall).
   Future<DesignPreview> load(int designId) async {
     final row = await db

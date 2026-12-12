@@ -20,10 +20,13 @@ class _ProfileDialogState extends State<ProfileDialog> {
   late final length = TextEditingController(
     text: widget.profile.stockLengthMm?.toString() ?? '',
   );
+  late final weight = TextEditingController(
+    text: widget.profile.weightGramsPerMetre?.toString() ?? '',
+  );
   late ProfileRole role = widget.profile.role;
   @override
   void dispose() {
-    for (final c in [name, code, thickness, length]) {
+    for (final c in [name, code, thickness, length, weight]) {
       c.dispose();
     }
     super.dispose();
@@ -103,6 +106,22 @@ class _ProfileDialogState extends State<ProfileDialog> {
                       : null;
                 },
               ),
+              TextFormField(
+                key: const ValueKey('profile-weight'),
+                controller: weight,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'الوزن غرام/متر من الكتالوج (فارغ = غير معروف)',
+                  helperText: 'يلزم لحساب وزن الضلفة في قواعد المفصلات',
+                ),
+                validator: (v) {
+                  if (v!.isEmpty) return null;
+                  final n = int.tryParse(v);
+                  return n == null || n <= 0 || n > 100000
+                      ? 'أدخل وزناً صحيحاً حتى 100000 غرام/متر'
+                      : null;
+                },
+              ),
             ],
           ),
         ),
@@ -133,6 +152,9 @@ class _ProfileDialogState extends State<ProfileDialog> {
                   ? null
                   : int.parse(length.text),
               imageAssetId: p.imageAssetId,
+              weightGramsPerMetre: weight.text.isEmpty
+                  ? null
+                  : int.parse(weight.text),
             ),
           );
         },

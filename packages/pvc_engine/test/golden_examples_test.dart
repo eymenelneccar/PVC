@@ -368,7 +368,12 @@ void main() {
               ..remove('examples')
               ..remove('approvedBy')
               ..remove('steelRules')
-              ..remove('accessoryRules'),
+              ..remove('accessoryRules')
+              ..remove('glassGramsPerSquareMetre'),
+        ],
+        'profiles': [
+          for (final p in current['profiles']! as List)
+            {...(p as Map<String, Object?>)}..remove('weightGramsPerMetre'),
         ],
       };
       final c = WorkshopCatalogue.fromJson(three);

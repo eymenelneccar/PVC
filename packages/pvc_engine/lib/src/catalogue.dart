@@ -11,8 +11,10 @@ import 'system_formulas.dart';
 /// 1 (one entry per system ID, profiles linked by ID only) and
 /// 2 (versioned systems without authored formulas),
 /// 3 (formulas, but no golden examples or approval record),
-/// 4 (no steel or accessory rules).
-const catalogueFormatVersion = 5;
+/// 4 (no steel or accessory rules),
+/// 5 (no profile weight, glass weight or accessory colour rule).
+const catalogueFormatVersion = 6;
+const _keep = Object();
 const _catalogueFormat = 'pvc-diamond-catalogue';
 
 void _name(String value, String field) {
@@ -90,6 +92,7 @@ final class CatalogueSystem {
     List<SteelRule> steelRules = const [],
     List<AccessoryRule> accessoryRules = const [],
     this.approvedBy,
+    this.glassGramsPerSquareMetre,
   }) : formulas = List.unmodifiable(formulas),
        examples = List.unmodifiable(examples),
        steelRules = List.unmodifiable(steelRules),
@@ -122,6 +125,9 @@ final class CatalogueSystem {
         throw ArgumentError('Duplicate material rule ID $id in $key');
       }
     }
+    if (glassGramsPerSquareMetre case final g? when g <= 0 || g > 200000) {
+      throw ArgumentError.value(g, 'glassGramsPerSquareMetre', '1..200000');
+    }
     if (approvedBy != null) {
       _name(approvedBy!, 'approvedBy');
       if (definition.reference.approval != FormulaApproval.approved) {
@@ -147,6 +153,11 @@ final class CatalogueSystem {
   /// versions approved before format 4).
   final String? approvedBy;
 
+  /// Weight of this version's standard glazing, grams per m² (e.g. 20000 for
+  /// 4-16-4). Used only for the sash weight of accessory rules; null means
+  /// unknown, never a default.
+  final int? glassGramsPerSquareMetre;
+
   /// Every example against the deductions and each authored formula.
   List<ExampleCheck> verify() => checkExamples(definition, examples, formulas);
 
@@ -160,6 +171,7 @@ final class CatalogueSystem {
     List<GoldenExample>? examples,
     List<SteelRule>? steelRules,
     List<AccessoryRule>? accessoryRules,
+    Object? glassGramsPerSquareMetre = _keep,
   }) => CatalogueSystem(
     companyId: companyId ?? this.companyId,
     definition: definition ?? this.definition,
@@ -169,6 +181,9 @@ final class CatalogueSystem {
     steelRules: steelRules ?? this.steelRules,
     accessoryRules: accessoryRules ?? this.accessoryRules,
     approvedBy: approvedBy,
+    glassGramsPerSquareMetre: identical(glassGramsPerSquareMetre, _keep)
+        ? this.glassGramsPerSquareMetre
+        : glassGramsPerSquareMetre as int?,
   );
 
   SystemFormula? formula(String id) {
@@ -192,6 +207,7 @@ final class CatalogueSystem {
     'steelRules': [for (final r in steelRules) r.toJson()],
     'accessoryRules': [for (final r in accessoryRules) r.toJson()],
     'approvedBy': approvedBy,
+    'glassGramsPerSquareMetre': glassGramsPerSquareMetre,
   };
 }
 
@@ -213,6 +229,7 @@ final class CatalogueProfile {
     this.wallThicknessMicrometres,
     this.stockLengthMm,
     this.imageAssetId,
+    this.weightGramsPerMetre,
   }) {
     for (final e in {
       'id': id,
@@ -237,12 +254,18 @@ final class CatalogueProfile {
         !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(imageAssetId!)) {
       throw ArgumentError('Image must be a portable asset ID');
     }
+    if (weightGramsPerMetre case final w? when w <= 0 || w > 100000) {
+      throw ArgumentError.value(w, 'weightGramsPerMetre', '1..100000');
+    }
   }
   final String id, systemId, code, name;
   final String? systemVersion;
   final ProfileRole role;
   final int? wallThicknessMicrometres, stockLengthMm;
   final String? imageAssetId;
+
+  /// Profile weight in grams per metre (catalogue value); null = unknown.
+  final int? weightGramsPerMetre;
 
   /// The system version this profile belongs to (set inside a catalogue).
   SystemVersionKey get systemKey {
@@ -265,6 +288,7 @@ final class CatalogueProfile {
     wallThicknessMicrometres: wallThicknessMicrometres,
     stockLengthMm: stockLengthMm,
     imageAssetId: imageAssetId,
+    weightGramsPerMetre: weightGramsPerMetre,
   );
 
   Map<String, Object?> toJson() => {
@@ -277,6 +301,7 @@ final class CatalogueProfile {
     'wallThicknessMicrometres': wallThicknessMicrometres,
     'stockLengthMm': stockLengthMm,
     'imageAssetId': imageAssetId,
+    'weightGramsPerMetre': weightGramsPerMetre,
   };
 }
 
@@ -465,6 +490,7 @@ final class WorkshopCatalogue {
                 'steelRules',
                 'accessoryRules',
                 'approvedBy',
+                'glassGramsPerSquareMetre',
               }, 'system');
               final from = field<Map<String, Object?>?>(r, 'derivedFrom');
               if (from != null) {
@@ -510,6 +536,10 @@ final class WorkshopCatalogue {
                       throw const FormatException('Invalid accessory row'),
                 ],
                 approvedBy: field<String?>(r, 'approvedBy'),
+                glassGramsPerSquareMetre: field<int?>(
+                  r,
+                  'glassGramsPerSquareMetre',
+                ),
               );
             })(),
         ],
@@ -526,6 +556,7 @@ final class WorkshopCatalogue {
                 'wallThicknessMicrometres',
                 'stockLengthMm',
                 'imageAssetId',
+                'weightGramsPerMetre',
               }, 'profile');
               return CatalogueProfile(
                 id: field<String>(r, 'id'),
@@ -544,6 +575,7 @@ final class WorkshopCatalogue {
                 ),
                 stockLengthMm: field<int?>(r, 'stockLengthMm'),
                 imageAssetId: field<String?>(r, 'imageAssetId'),
+                weightGramsPerMetre: field<int?>(r, 'weightGramsPerMetre'),
               );
             })(),
         ],
@@ -694,11 +726,22 @@ final class WorkshopCatalogue {
         return s.copyWith(steelRules: steel, accessoryRules: acc);
       });
 
+  /// Sets (or clears with null) the standard glazing weight of one
+  /// experimental version.
+  WorkshopCatalogue setGlassWeight(SystemVersionKey key, int? gramsPerM2) =>
+      _editVersion(
+        key,
+        (s) => s.copyWith(glassGramsPerSquareMetre: gramsPerM2),
+      );
+
   /// Materials (profiles, steel, accessories) for [calc] using version [key].
+  /// [profileColour] is the window's profile colour for accessories that
+  /// follow it.
   MaterialsCalculation materialsFor(
     SystemVersionKey key,
-    GridWindowCalculation calc,
-  ) {
+    GridWindowCalculation calc, {
+    String? profileColour,
+  }) {
     final s = system(key.systemId, key.version);
     if (s == null) throw ArgumentError('Unknown system version $key');
     return calculateMaterials(
@@ -716,10 +759,13 @@ final class WorkshopCatalogue {
               _ => null,
             },
             stockLengthMm: p.stockLengthMm,
+            weightGramsPerMetre: p.weightGramsPerMetre,
           ),
       ],
       steelRules: s.steelRules,
       accessoryRules: s.accessoryRules,
+      glassGramsPerSquareMetre: s.glassGramsPerSquareMetre,
+      profileColour: profileColour,
     );
   }
 
@@ -796,6 +842,7 @@ final class WorkshopCatalogue {
       steelRules: s.steelRules,
       accessoryRules: s.accessoryRules,
       approvedBy: approvedBy,
+      glassGramsPerSquareMetre: s.glassGramsPerSquareMetre,
     );
     return WorkshopCatalogue(
       companies: companies,
@@ -886,6 +933,7 @@ final class WorkshopCatalogue {
             for (final r in source.accessoryRules)
               AccessoryRule.fromJson(r.toJson()),
           ],
+          glassGramsPerSquareMetre: source.glassGramsPerSquareMetre,
           // A copy is experimental, so it has no approver.
         ),
       ],
@@ -919,17 +967,67 @@ Map<String, Object?> migrateCatalogueJson(Map<String, Object?> json) {
   }
   final version = json['version'];
   if (version == catalogueFormatVersion) return json;
-  if (version == 4) return _formatFourToFive(json);
-  if (version == 3) return _formatFourToFive(_formatThreeToFour(json));
+  if (version == 5) return _formatFiveToSix(json);
+  if (version == 4) return _formatFiveToSix(_formatFourToFive(json));
+  if (version == 3) {
+    return _formatFiveToSix(_formatFourToFive(_formatThreeToFour(json)));
+  }
   if (version == 2) {
-    return _formatFourToFive(_formatThreeToFour(_formatTwoToThree(json)));
+    return _formatFiveToSix(
+      _formatFourToFive(_formatThreeToFour(_formatTwoToThree(json))),
+    );
   }
   if (version != 1) {
     throw FormatException('Unsupported catalogue version $version');
   }
-  return _formatFourToFive(
-    _formatThreeToFour(_formatTwoToThree(_formatOneToTwo(json))),
+  return _formatFiveToSix(
+    _formatFourToFive(
+      _formatThreeToFour(_formatTwoToThree(_formatOneToTwo(json))),
+    ),
   );
+}
+
+/// Format 5 -> 6: systems gain `glassGramsPerSquareMetre: null`, each
+/// accessory rule gains `colour: fixed`, profiles gain
+/// `weightGramsPerMetre: null`. Nothing is guessed.
+Map<String, Object?> _formatFiveToSix(Map<String, Object?> json) {
+  final systems = json['systems'];
+  final profiles = json['profiles'];
+  if (systems is! List<Object?> || profiles is! List<Object?>) {
+    throw const FormatException('Invalid systems or profiles');
+  }
+  Map<String, Object?> rule(Object? r) => r is Map<String, Object?>
+      ? (r.containsKey('colour')
+            ? throw const FormatException('Format 5 has no accessory colour')
+            : {...r, 'colour': AccessoryColour.fixed.name})
+      : throw const FormatException('Invalid accessory row');
+  return {
+    ...json,
+    'version': 6,
+    'systems': [
+      for (final s in systems)
+        if (s is Map<String, Object?>)
+          s.containsKey('glassGramsPerSquareMetre')
+              ? throw const FormatException('Format 5 has no glass weight')
+              : {
+                  ...s,
+                  'glassGramsPerSquareMetre': null,
+                  if (s['accessoryRules'] case final List<Object?> rules)
+                    'accessoryRules': [for (final r in rules) rule(r)],
+                }
+        else
+          throw const FormatException('Invalid systems row'),
+    ],
+    'profiles': [
+      for (final p in profiles)
+        if (p is Map<String, Object?>)
+          p.containsKey('weightGramsPerMetre')
+              ? throw const FormatException('Format 5 has no profile weight')
+              : {...p, 'weightGramsPerMetre': null}
+        else
+          throw const FormatException('Invalid profiles row'),
+    ],
+  };
 }
 
 /// Format 4 -> 5: each system version gains empty `steelRules` and

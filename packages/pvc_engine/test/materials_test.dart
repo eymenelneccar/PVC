@@ -301,10 +301,10 @@ void main() {
   });
 
   group('catalogue storage', () {
-    test('rules round-trip through JSON (format 5)', () {
+    test('rules round-trip through JSON (format 6)', () {
       final c = _catalogue();
       final text = jsonEncode(c.toJson());
-      expect(text, contains('"version":5'));
+      expect(text, contains('"version":6'));
       final back = WorkshopCatalogue.fromJson(
         jsonDecode(text) as Map<String, Object?>,
       );
@@ -422,7 +422,12 @@ void main() {
           for (final s in current['systems']! as List)
             {...(s as Map<String, Object?>)}
               ..remove('steelRules')
-              ..remove('accessoryRules'),
+              ..remove('accessoryRules')
+              ..remove('glassGramsPerSquareMetre'),
+        ],
+        'profiles': [
+          for (final p in current['profiles']! as List)
+            {...(p as Map<String, Object?>)}..remove('weightGramsPerMetre'),
         ],
       };
       final c = WorkshopCatalogue.fromJson(four);

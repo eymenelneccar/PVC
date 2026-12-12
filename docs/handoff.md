@@ -3633,3 +3633,69 @@ out of the loop; Claude verifies on Windows and merges).
 - W1.4 version compatibility on sync (W4.14) before devices share
   snapshots with formulas.
 - W1.6 conditional accessory rules.
+
+## W1.6 conditional accessory rules — 2026-12-12 (Claude, merged to main)
+
+Branch `claude/accessory-rules`, merged into main after the checks below.
+
+### What it does
+- **Sash weight for hinges:** new accessory variable `sashWeightKg` = sash
+  profile g/m × sash perimeter + glass g/m² × glass area, rounded UP to whole
+  kg. Needs the sash profile's weight (new profile field, g/m) and the
+  version's standard glazing weight (new system field, g/m², entered in
+  kg/m²). If either is missing, a rule using the weight (in a condition OR
+  in its quantity formula) is unresolved with the exact reason, never
+  guessed.
+- **Conditions in the app:** the accessory rule dialog now edits conditions
+  (variable, from, to), so tiers like 2 hinges up to 40 kg / 3 from 41 kg, or
+  an espagnolette per sash-height band, are entered in the UI. Tapping a rule
+  opens it with its conditions; before this, the dialog could not add any
+  and only kept old ones.
+- **Accessory colour (#9):** a rule can follow the profile colour. The
+  production screen passes the design's saved INSIDE colour (from the colour
+  preview). A design with no saved colours leaves such rules unresolved
+  («لون القطاع غير محدد»); the preview's white default is not used for
+  buying.
+- **Source of each rule in the material list:** each accessory line shows
+  rule ID, formula, openings and conditions in Arabic, colour and source
+  (marked «غير موثّق» when not verified); steel lines show their source.
+- Purchase list keeps colours apart («مقبض (بني)» and «مقبض (أبيض)»);
+  conversions stay per material code.
+
+### Contract / format
+- Catalogue format 6. Migration 5 → 6 adds `glassGramsPerSquareMetre: null`
+  per system version, `weightGramsPerMetre: null` per profile and
+  `colour: fixed` per accessory rule. Older formats chain through it.
+- New engine API: `AccessoryColour`, `AccessoryRule.colour`,
+  `MaterialProfile.weightGramsPerMetre`, `calculateMaterials(...,
+  glassGramsPerSquareMetre:, profileColour:)`, `AccessoryLine.provenance /
+  expression / conditionsAr / colour`, `SteelLine.provenance`,
+  `accessoryConditionsAr`, `WorkshopCatalogue.setGlassWeight`,
+  `materialsFor(..., profileColour:)`, app `DesignPreviewRepository.saved`.
+- `models.dart` unchanged. Design snapshots unchanged.
+
+### Files
+- Engine: `materials.dart`, `catalogue.dart`, `units.dart`; tests
+  `accessory_conditions_test.dart` (13 new) and old-format builders in
+  `catalogue_formulas_test`, `golden_examples_test`, `materials_test`.
+- App: `material_rules_page.dart`, `profile_dialog.dart`,
+  `production_page.dart`, `design_preview.dart`, `catalogue_import.dart`
+  (keeps an existing profile weight on import); test
+  `accessory_rules_ui_test.dart` (3).
+
+### Checks
+- Engine: format clean, analyze clean, 421 passed.
+- App: format clean, analyze clean, 256 passed, 4 skipped.
+- `flutter build windows --release` succeeded; exe started and responded
+  (process-level check only). No phone run.
+
+### Limits
+- Glass weight is one value per system version (its standard glazing), not
+  per design: a design with heavier glass than the version's standard gets
+  the standard weight. Per-design glass weight needs a glass type with a
+  weight (W3 glass work).
+- Only the inside colour is used for accessories; two-colour windows (W2.7)
+  will need a rule side.
+- Tiers are separate rules; nothing checks that tiers overlap or leave
+  gaps. Catalogue CSV import does not read profile weight yet.
+- All test rule values are test-only, not hardware catalogue data.

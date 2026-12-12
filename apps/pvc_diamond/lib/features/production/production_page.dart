@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'saw_mode_page.dart';
 import 'package:pvc_engine/pvc_engine.dart';
 import '../../data/catalogue_repository.dart';
+import '../../data/design_preview.dart';
 import '../../data/design_repository.dart';
 import '../../data/workshop_settings.dart';
 import 'workshop_settings_page.dart';
@@ -70,6 +71,9 @@ class ProductionPage extends StatefulWidget {
 }
 
 class _ProductionPageState extends State<ProductionPage> {
+  /// Inside profile colour of the current design (accessories that follow
+  /// the profile colour are bought in it); null when never chosen.
+  String? profileColour;
   WorkshopCatalogue? catalogue;
   WorkshopSettings? settings;
   String? error;
@@ -106,6 +110,12 @@ class _ProductionPageState extends State<ProductionPage> {
                 ? ''
                 : await repository.glassSpec(widget.currentSavedId!)),
       };
+      final preview = widget.currentSavedId == null
+          ? null
+          : await DesignPreviewRepository(
+              widget.designRepository.db,
+            ).saved(widget.currentSavedId!);
+      profileColour = preview?.inside.label;
       final context =
           widget.initialSelection != null || widget.currentSavedId == null
           ? null
@@ -402,7 +412,7 @@ class _ProductionPageState extends State<ProductionPage> {
     MaterialsCalculation? materials;
     String? problem;
     try {
-      materials = c.materialsFor(key, calc);
+      materials = c.materialsFor(key, calc, profileColour: profileColour);
     } catch (_) {
       problem = 'إصدار التصميم غير موجود بالكتالوج؛ المواد غير محسوبة.';
     }
@@ -549,12 +559,26 @@ class _ProductionPageState extends State<ProductionPage> {
                   for (final st in materials.steel)
                     ListTile(
                       title: Text('${st.steelCode} · ${st.steelName}'),
-                      subtitle: Text('${st.lengthMm} مم × ${st.quantity}'),
+                      subtitle: Text(
+                        '${st.lengthMm} مم × ${st.quantity} · '
+                        'المصدر: ${st.provenance.source}',
+                      ),
                     ),
                   for (final a in materials.accessories)
                     ListTile(
-                      title: Text(a.nameAr),
-                      subtitle: Text('${a.quantity} ${a.unitAr}'),
+                      key: ValueKey('accessory-line-${a.ruleId}'),
+                      title: Text(
+                        a.colour == null
+                            ? a.nameAr
+                            : '${a.nameAr} · ${a.colour}',
+                      ),
+                      subtitle: Text(
+                        '${a.quantity} ${a.unitAr} · القاعدة ${a.ruleId}: '
+                        '${a.expression} · ${a.conditionsAr}\n'
+                        'المصدر: ${a.provenance.source}'
+                        '${a.provenance.isVerified ? '' : ' (غير موثّق)'}',
+                      ),
+                      isThreeLine: true,
                     ),
                   if (materials.unresolved.isNotEmpty)
                     const Text(

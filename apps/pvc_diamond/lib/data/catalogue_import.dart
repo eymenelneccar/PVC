@@ -627,6 +627,7 @@ ImportPlan planImport(
           wallThicknessMicrometres: old?.wallThicknessMicrometres,
           stockLengthMm: barMm ?? old?.stockLengthMm,
           imageAssetId: old?.imageAssetId,
+          weightGramsPerMetre: old?.weightGramsPerMetre,
         );
         seen[fileKey] = line;
         if (old == null) {
