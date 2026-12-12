@@ -12,7 +12,6 @@ import 'package:pvc_diamond/data/design_repository.dart';
 import 'package:pvc_diamond/data/device_settings.dart';
 import 'package:pvc_diamond/data/order_quote_repository.dart';
 import 'package:pvc_diamond/data/order_repository.dart';
-import 'package:pvc_diamond/data/pricing_models.dart';
 import 'package:pvc_diamond/data/production_repository.dart';
 import 'package:pvc_diamond/data/quote_repository.dart';
 import 'package:pvc_diamond/data/worker_mode.dart';

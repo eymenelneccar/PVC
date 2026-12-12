@@ -3944,3 +3944,109 @@ Built into the existing designer (no second editor), idea from Windowmaker.
   skipped; Windows build OK, exe started. Looked at in the browser at 800 px:
   panels and golden-oak drawing render.
 - Next (step 4): Arabic quote PDF with each item's drawing, sent by WhatsApp.
+
+## W3.9 quote with drawings and details, sent by WhatsApp (customer journey step 4) — 2026-12-12 (Claude, branch claude/quote-whatsapp, NOT merged, NOT RUN)
+
+Branch `claude/quote-whatsapp` from main `a3f2ff3`. `claude/consumables`
+(W1.7) was already merged into main (`8c0844a`), so main was the base.
+
+**Nothing in this section has been compiled or run.** The work was done on a
+Linux cloud machine with no Flutter or Dart SDK, and the owner chose not to
+install them there (2026-12-12). So `dart format`, `flutter analyze`,
+`flutter test`, `flutter build windows --release` and the real click on
+Windows were not done. Expect small fixes (formatting at least). Not merged.
+
+### What it does
+- **Item details in the order quote PDF** (W3.4 part, Windowmaker style):
+  under size and place, each item now prints `itemDetailLines(item)`:
+  - «النظام: <company> <system> · الإصدار <version>» from the design
+    snapshot's `system.reference` (the version the quote was priced with);
+  - «الفتح: مفصلي يمين» for one cell; for several, «الفتح من اليسار:» with
+    columns left to right separated by « | » and each column's cells top to
+    bottom by « / » (labels from `openingLabel`: ثابت، مفصلي يمين/يسار،
+    قلّاب);
+  - «الزجاج: …» when the design has a glass spec.
+- **`OrderQuoteItem.glassSpec`** (optional, default empty): read from
+  `ProductionRepository.glassSpec(designId)` when the quote screen opens and
+  frozen into the quote when it is issued. Written to JSON only when not
+  empty, so an item without glass has exactly the 5 old keys. Reading: 5
+  keys = no glass; 6 keys only with a non-empty, trimmed, single-line
+  `glassSpec` of at most 200 characters; anything else is refused. Old
+  issued quotes and backups read and re-encode byte for byte. Never priced.
+- **Colours by default:** the quote screen turns «إضافة المعاينة الملوّنة»
+  on when any item's design has colours saved in `design_previews`
+  (`DesignPreviewRepository.saved`); the owner can switch it off. Items with
+  no saved colours freeze white. No price reads a colour.
+- **«إرسال بالواتساب»** (`lib/features/share/whatsapp.dart`):
+  - `syrianWhatsAppNumber`: drops spaces, dashes and direction marks,
+    converts Arabic/Persian digits, then `09XXXXXXXX` → `9639XXXXXXXX`,
+    `+963XXXXXXXXX` / `00963XXXXXXXXX` → `963XXXXXXXXX`. Anything else is
+    refused (no guessing); a bare `963…` is refused too.
+  - `WhatsAppSender.send`: phone (Android/iOS) → system share sheet with
+    the PDF and the text (the owner picks WhatsApp and the chat; the stored
+    phone is not needed there). Desktop → number check; if bad, an Arabic
+    SnackBar and nothing else (nothing saved, copied or opened); if good,
+    save the PDF to `Documents/PVC DIAMOND/exports` (the «تصدير» folder),
+    copy the text to the clipboard, open that folder, then open
+    `https://wa.me/<number>?text=<encoded text>`; a dialog tells the owner
+    the link does not attach files, to drag the named PDF from the open
+    folder, and that nothing is sent until they press «إرسال» in WhatsApp.
+    Every step is a replaceable function (tests use fakes).
+  - Quote text `quoteWhatsAppText`: «مرحباً <الزبون>، هذا عرض السعر رقم
+    Q-7[ (النسخة 2)] لطلبية <الطلبية>: المجموع <moneyText>، صالح 15
+    يوماً. — <الورشة>», all from the issued quote.
+  - Buttons: app bar of `OrderQuotePdfPage` (`whatsapp-quote`, shown only
+    when the page gets a `db`, which `OrderQuotePage` now passes with the
+    customer's phone and order name) and each issued-quote card
+    (`whatsapp-quote-<id>`). Statement: `StatementPage` app bar
+    (`statement-whatsapp`), same sender, text «مرحباً <الزبون>، هذا كشف
+    حسابك لدى <الورشة>.» + the existing balance line + «— <الورشة>»; the old
+    «مشاركة» button stays.
+  - Worker mode: the button is inside `NotForWorker`, and both screens are
+    already owner-only.
+
+### Package
+**No package added.** `url_launcher` was not needed: on Windows the link is
+opened with `rundll32 url.dll,FileProtocolHandler <url>` (the shell's own
+URL handler: WhatsApp Desktop if installed, else the browser) and the folder
+with `explorer`, the same `Process.start` pattern as the backup and export
+folders. macOS/Linux use `open` / `xdg-open`.
+
+### Files
+- `lib/data/order_quote_repository.dart` (glassSpec), `lib/documents/
+  order_quote_pdf.dart` (details, WhatsApp text, `QuoteWhatsAppButton`,
+  `OrderQuotePdfPage` params), `lib/documents/finance_pdf.dart`
+  (`statementWhatsAppText`), `lib/features/orders/order_quote_page.dart`
+  (glass, colours default, phone/order name, buttons),
+  `lib/features/finance/finance_pages.dart` (statement button),
+  new `lib/features/share/whatsapp.dart`.
+- New test `test/quote_whatsapp_test.dart`: number forms; two-item quote
+  details (exact lines + PDF text: system, version, openings, glass, place,
+  colours); old quote without glassSpec reads, re-encodes byte for byte,
+  survives a backup parse and prints; WhatsApp text; phone share; Windows
+  wa.me link for 0933 111 222 → 963933111222 with text copied, PDF saved,
+  folder opened; bad number → Arabic message, nothing opened; statement
+  button; worker sees no button; colours on by default and switchable.
+  **Not run.**
+- `models.dart` unchanged.
+
+### To do on Windows before merging
+1. `C:/src/flutter/bin/cache/dart-sdk/bin/dart format .`, `analyze`, `test`
+   in `packages/pvc_engine` (engine unchanged; should stay 452 passed).
+2. In `apps/pvc_diamond`: `dart format .` (commit any changes),
+   `flutter analyze`, `flutter test` (fix what fails).
+3. `flutter build windows --release`, start the exe, open an order with a
+   test customer whose phone is a test number, issue a quote, press
+   «إرسال بالواتساب»: WhatsApp or the browser opens on that number with the
+   text, the exports folder opens with the PDF. Do not press «إرسال».
+4. Then merge into main and push.
+
+### Limits
+- wa.me cannot attach a file: on Windows the owner drags the PDF in.
+- No real phone share sheet was tried; the share text and file go through
+  `Printing.sharePdf` as the statement share already did.
+- Only Syrian numbers are accepted on desktop.
+- If WhatsApp Desktop is not installed, wa.me opens in the browser
+  (WhatsApp Web then asks to sign in).
+- «من اليسار» is the design's column order (left to right in its
+  drawing). Check on a real quote that this reads right to the customer.
